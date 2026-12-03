@@ -69,14 +69,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -222,6 +225,18 @@ private fun PhotoPage(m: Media, active: Boolean, onTap: () -> Unit, onDrag: (Flo
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var playingMotion by remember { mutableStateOf(false) }
+    var box by remember { mutableStateOf(IntSize.Zero) }
+    /** Déplacement possible : jusqu'aux bords de la photo agrandie, jamais au-delà (sinon on ne voit plus que du noir). */
+    fun clamp(o: Offset, sc: Float): Offset {
+        if (box.width == 0 || sc <= 1f) return Offset.Zero
+        val (w, h) = box.width.toFloat() to box.height.toFloat()
+        val iw = m.width.takeIf { it > 0 }?.toFloat() ?: w
+        val ih = m.height.takeIf { it > 0 }?.toFloat() ?: h
+        val fit = minOf(w / iw, h / ih)
+        val maxX = maxOf(0f, (iw * fit * sc - w) / 2f)
+        val maxY = maxOf(0f, (ih * fit * sc - h) / 2f)
+        return Offset(o.x.coerceIn(-maxX, maxX), o.y.coerceIn(-maxY, maxY))
+    }
     LaunchedEffect(active) { if (!active) { scale = 1f; offset = Offset.Zero; playingMotion = false } }
     val motionOffset by produceState<Long?>(null, m.id) {
         value = withContext(Dispatchers.IO) {
@@ -235,10 +250,11 @@ private fun PhotoPage(m: Media, active: Boolean, onTap: () -> Unit, onDrag: (Flo
         }
     }
     Box(Modifier.fillMaxSize()
+        .onSizeChanged { box = it }
         .pointerInput(m.id) {
             detectTapGestures(onTap = { onTap() }, onDoubleTap = { tap ->
                 if (scale > 1f) { scale = 1f; offset = Offset.Zero }
-                else { scale = 2.5f; offset = (Offset(size.width / 2f, size.height / 2f) - tap) * 1.5f }
+                else { scale = 2.5f; offset = clamp((Offset(size.width / 2f, size.height / 2f) - tap) * 1.5f, 2.5f) }
             })
         }
         .pointerInput(m.id) {
@@ -251,13 +267,19 @@ private fun PhotoPage(m: Media, active: Boolean, onTap: () -> Unit, onDrag: (Flo
                     val event = awaitPointerEvent()
                     val zoom = event.calculateZoom()
                     val pan = event.calculatePan()
-                    if (event.changes.size >= 2 || scale > 1f) {
-                        val c = event.calculateCentroid() - Offset(size.width / 2f, size.height / 2f)
+                    // Doigts levés : pas de centre (Offset.Unspecified) ; le prendre donnerait un décalage
+                    // « NaN » et la photo ne serait plus dessinée du tout (écran noir)
+                    val centroid = event.calculateCentroid()
+                    if ((event.changes.size >= 2 || scale > 1f) && centroid.isSpecified) {
+                        val c = centroid - Offset(size.width / 2f, size.height / 2f)
                         val newScale = (scale * zoom).coerceIn(1f, 8f)
-                        offset = if (newScale == 1f) Offset.Zero else (offset + c) * (newScale / scale) - c + pan
+                        val next = if (newScale == 1f) Offset.Zero else clamp((offset + c) * (newScale / scale) - c + pan, newScale)
+                        // Un doigt, au bord de la photo agrandie, vers l'extérieur : on laisse passer à la photo voisine
+                        val atEdge = event.changes.size == 1 && zoom == 1f && abs(pan.x) > abs(pan.y) && pan.x != 0f && next.x == offset.x
+                        offset = next
                         scale = newScale
-                        event.changes.forEach { if (it.positionChanged()) it.consume() }
-                    } else if (event.changes.size == 1) {
+                        if (!atEdge) event.changes.forEach { if (it.positionChanged()) it.consume() }
+                    } else if (event.changes.size == 1 && scale == 1f) {
                         vertical += pan.y
                         if (!closing && abs(vertical) > 40 && abs(pan.y) > abs(pan.x)) closing = true
                         if (closing) { onDrag(vertical); event.changes.forEach { it.consume() } }
@@ -266,10 +288,19 @@ private fun PhotoPage(m: Media, active: Boolean, onTap: () -> Unit, onDrag: (Flo
                 if (closing) { if (abs(vertical) > 260) onDismiss(); onDrag(0f) }
             }
         }) {
+        val layer = Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }
         AsyncImage(
-            model = ImageRequest.Builder(context).data(m.uri).size(if (scale > 2.2f) 4096 else 2400).build(),
-            contentDescription = m.name, contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
+            model = ImageRequest.Builder(context).data(m.uri).size(2400).build(),
+            contentDescription = m.name, contentScale = ContentScale.Fit, modifier = layer,
+        )
+        // Version plus nette par-dessus quand on zoome fort : elle n'apparaît qu'une fois prête,
+        // la photo reste affichée en dessous pendant le chargement (pas d'écran noir)
+        var sharp by remember { mutableStateOf(false) }
+        if (scale > 2.2f) sharp = true
+        if (!active) sharp = false
+        if (sharp && active) AsyncImage(
+            model = ImageRequest.Builder(context).data(m.uri).size(4096).build(),
+            contentDescription = null, contentScale = ContentScale.Fit, modifier = layer,
         )
         val off = motionOffset
         if (off != null && active) {

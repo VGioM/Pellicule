@@ -26,16 +26,11 @@ class Search(private val models: Models, private val indexer: Indexer) {
     }
 
     /**
-     * Les photos qui correspondent le mieux : au-dessus d'un seuil absolu, et pas trop loin de la
-     * meilleure (sinon on renverrait toute la galerie pour un sujet absent).
+     * Les photos qui correspondent, de la plus sûre à la moins sûre : au-dessus du seuil [minScore],
+     * ou (sujet plus rare, scores un peu plus bas) proches de la meilleure, sans descendre sous [FLOOR].
      */
-    fun bestMatches(prompt: String, minScore: Float = MIN_SCORE, window: Float = WINDOW, limit: Int = 300): List<Long> {
-        val s = scores(prompt)
-        val top = s.values.maxOrNull() ?: return emptyList()
-        if (top < minScore) return emptyList()
-        val floor = maxOf(minScore, top - window)
-        return s.entries.filter { it.value >= floor }.sortedByDescending { it.value }.take(limit).map { it.key }
-    }
+    fun bestMatches(prompt: String, minScore: Float = MIN_SCORE, limit: Int = 500): List<Long> =
+        select(scores(prompt), minScore).take(limit)
 
     data class Result(
         val media: List<Media>,
@@ -81,7 +76,7 @@ class Search(private val models: Models, private val indexer: Indexer) {
         if (indexer.vectors().isEmpty()) return emptyList()
         val byId = all.associateBy { it.id }
         return THINGS.mapNotNull { t ->
-            val ids = bestMatches(t.prompt, minScore = THING_SCORE, window = WINDOW, limit = 500)
+            val ids = bestMatches(t.prompt, minScore = THING_SCORE)
             val items = ids.mapNotNull { byId[it] }
             if (items.size >= 2) t to items else null
         }
@@ -89,18 +84,28 @@ class Search(private val models: Models, private val indexer: Indexer) {
 
     fun thing(t: Thing, all: List<Media>): List<Media> {
         val byId = all.associateBy { it.id }
-        return bestMatches(t.prompt, minScore = THING_SCORE, window = WINDOW, limit = 500).mapNotNull { byId[it] }
+        return bestMatches(t.prompt, minScore = THING_SCORE).mapNotNull { byId[it] }
     }
 
     companion object {
         /**
-         * Seuils de MobileCLIP S0 (cosinus), mesurés sur des photos variées : le bon sujet donne
-         * 0,18 à 0,25, les autres photos restent sous 0,17. On garde aussi les photos proches de la
-         * meilleure ([WINDOW]), pour ne pas mélanger « un peu ressemblant » et « c'est ça ».
+         * Seuils de MobileCLIP S0 (cosinus), mesurés sur 600 images étiquetées à la main (COCO, 20
+         * sujets) : à 0,20, 88 % des réponses sont justes et 70 % des photos concernées sont trouvées
+         * (un sujet présent donne en médiane 0,22 ; une photo sans ce sujet, 0,11, et 0,18 pour 1 sur 100).
+         * Les « Choses » sont plus strictes (0,21 : 91 % justes), une erreur y saute plus aux yeux.
          */
-        const val MIN_SCORE = 0.175f
-        const val THING_SCORE = 0.18f
+        const val MIN_SCORE = 0.20f
+        const val THING_SCORE = 0.21f
+        /** Sujet rare : les photos à moins de [WINDOW] de la meilleure, sans descendre sous [FLOOR]. */
         const val WINDOW = 0.045f
+        const val FLOOR = 0.175f
+
+        /** Choix des photos d'après leurs scores (identifiant → score), triées de la plus sûre à la moins sûre. */
+        fun select(scores: Map<Long, Float>, minScore: Float): List<Long> {
+            val top = scores.values.maxOrNull() ?: return emptyList()
+            val near = if (top >= FLOOR) maxOf(FLOOR, top - WINDOW) else Float.MAX_VALUE
+            return scores.entries.filter { it.value >= minScore || it.value >= near }.sortedByDescending { it.value }.map { it.key }
+        }
 
         val THINGS = listOf(
             Thing("Animaux", "a photo of an animal", "🐾"), Thing("Chiens", "a photo of a dog", "🐶"), Thing("Chats", "a photo of a cat", "🐱"),

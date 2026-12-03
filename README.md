@@ -9,6 +9,11 @@
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7f52ff?logo=kotlin&logoColor=white)
 [![Licence GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-blue)](LICENSE)
 
+<img src="docs/screenshots/1-photos.png" width="200" alt="Chronologie" />
+<img src="docs/screenshots/3-recherche.png" width="200" alt="Recherche" />
+<img src="docs/screenshots/4-resultats.png" width="200" alt="Recherche « voiture rouge »" />
+<img src="docs/screenshots/5-albums.png" width="200" alt="Albums" />
+
 
 </div>
 
@@ -45,6 +50,12 @@ Pensée pour GrapheneOS (et tout Android 11+), en remplacement de Google Photos 
 | 🔐 **Dossier verrouillé** | Photos et vidéos chiffrées (AES-256), protégées par un code et ton empreinte, invisibles de la chronologie, des autres applis et des sauvegardes. Se verrouille dès que tu quittes l'appli. |
 
 <div align="center">
+<img src="docs/screenshots/2-visionneuse.png" width="200" alt="Visionneuse" />
+<img src="docs/screenshots/6-infos.png" width="200" alt="Infos d'une photo" />
+<img src="docs/screenshots/7-editeur.png" width="200" alt="Retouche" />
+<img src="docs/screenshots/8-sombre.png" width="200" alt="Thème sombre" />
+
+<sub>Photos de démonstration : Wikimedia Commons, licences libres (<a href="docs/screenshots/CREDITS.md">auteurs</a>).</sub>
 </div>
 
 ## 🔒 Vie privée
@@ -67,6 +78,7 @@ L'APK pèse environ 100 Mo : ce sont surtout les modèles d'IA, pour que rien ne
 ```bash
 ./gradlew assembleDebug        # appli de test
 ./gradlew testDebugUnitTest    # tests (tokeniseur CLIP, traduction des recherches, visages, villes, photos animées, chronologie, chiffrement)
+./gradlew connectedDebugAndroidTest  # tests sur téléphone ou émulateur : pincer la grille, zoomer et déplacer une photo
 ```
 
 JDK 21, Android SDK 37. Publication : `scripts/release.sh <version> "notes"` (APK signé localement).

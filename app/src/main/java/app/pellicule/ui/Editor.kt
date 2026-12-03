@@ -13,6 +13,8 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -199,7 +201,7 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
             }
             Button(onClick = { save() }, enabled = changed && !saving, modifier = Modifier.padding(end = 8.dp)) { Text("Enregistrer une copie") }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+        @Composable fun picture(m: Modifier) = Box(m.padding(16.dp), contentAlignment = Alignment.Center) {
             val t = turned
             when {
                 error != null -> Text(error!!, color = Color.White)
@@ -209,7 +211,7 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
             if (saving) CircularProgressIndicator()
         }
         // Outils
-        Column(Modifier.fillMaxWidth().background(Color(0xFF111111)).navigationBarsPadding().padding(bottom = 8.dp)) {
+        @Composable fun toolbox(m: Modifier) = Column(m.background(Color(0xFF111111)).navigationBarsPadding().padding(bottom = 8.dp)) {
             when (tab) {
                 0 -> Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -251,6 +253,16 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
                 listOf("Recadrer", "Réglages", "Filtres").forEachIndexed { i, l ->
                     TextButton(onClick = { tab = i }) { Text(l, color = if (tab == i) Color.White else Color(0xFF888888), fontSize = 15.sp) }
                 }
+            }
+        }
+        // Paysage : la photo à gauche, les outils dans une colonne à droite (sinon la photo n'a plus de place)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            if (maxWidth > maxHeight) Row(Modifier.fillMaxSize()) {
+                picture(Modifier.weight(1f).fillMaxHeight())
+                toolbox(Modifier.width(380.dp).fillMaxHeight().verticalScroll(rememberScrollState()))
+            } else Column(Modifier.fillMaxSize()) {
+                picture(Modifier.weight(1f).fillMaxWidth())
+                toolbox(Modifier.fillMaxWidth())
             }
         }
     }

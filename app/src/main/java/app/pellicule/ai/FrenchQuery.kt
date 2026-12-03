@@ -44,6 +44,11 @@ object FrenchQuery {
         "abeille" to "bee", "araignée" to "spider", "insecte" to "insect", "cerf" to "deer", "biche" to "deer", "cygne" to "swan",
         "mouette" to "seagull", "pigeon" to "pigeon", "perroquet" to "parrot", "hibou" to "owl", "chouette" to "owl", "aigle" to "eagle",
         "pingouin" to "penguin", "manchot" to "penguin", "animal" to "animal", "animaux" to "animals", "méduse" to "jellyfish",
+        // Musique et spectacles
+        "chanteur" to "singer", "chanteuse" to "singer", "chanteurs" to "singers", "micro" to "microphone", "microphone" to "microphone",
+        "scène" to "stage", "musicien" to "musician", "musicienne" to "musician", "musiciens" to "musicians", "batterie" to "drums",
+        "violon" to "violin", "danseur" to "dancer", "danseuse" to "dancer", "disque" to "record", "vinyle" to "vinyl record",
+        "trompette" to "trumpet", "saxophone" to "saxophone", "orchestre" to "orchestra", "public" to "audience",
         // Personnes
         "personne" to "person", "gens" to "people", "homme" to "man", "femme" to "woman", "enfant" to "child", "enfants" to "children",
         "costume" to "suit", "cravate" to "tie", "veste" to "jacket", "maillot" to "swimsuit", "uniforme" to "uniform",

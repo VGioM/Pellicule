@@ -5,6 +5,7 @@ import app.pellicule.ai.Face
 import app.pellicule.ai.FaceClusters
 import app.pellicule.ai.FaceMath
 import app.pellicule.ai.FrenchQuery
+import app.pellicule.ai.Search
 import app.pellicule.data.City
 import app.pellicule.data.Geocoder
 import app.pellicule.data.MotionPhoto
@@ -61,6 +62,17 @@ class PureTest {
         assertEquals("a photo of eiffel", FrenchQuery.toEnglish("eiffel"))
         assertEquals("a photo of man in suit", FrenchQuery.toEnglish("homme en costume"))
         assertEquals("a photo of forest", FrenchQuery.toEnglish("forêt"))
+        assertEquals("a photo of singer on stage", FrenchQuery.toEnglish("chanteuse sur scène"))
+    }
+
+    @Test fun searchSelection() {
+        // Sujet courant : tout ce qui dépasse le seuil, de la plus sûre à la moins sûre
+        assertEquals(listOf(3L, 1L, 2L), Search.select(mapOf(1L to 0.24f, 2L to 0.205f, 3L to 0.27f, 4L to 0.15f), Search.MIN_SCORE))
+        // Sujet rare (aucune photo à 0,20) : les plus proches de la meilleure, pas en dessous de 0,175
+        assertEquals(listOf(1L, 2L), Search.select(mapOf(1L to 0.195f, 2L to 0.18f, 3L to 0.17f, 4L to 0.10f), Search.MIN_SCORE))
+        // Sujet absent : rien
+        assertEquals(emptyList<Long>(), Search.select(mapOf(1L to 0.17f, 2L to 0.12f), Search.MIN_SCORE))
+        assertEquals(emptyList<Long>(), Search.select(emptyMap(), Search.MIN_SCORE))
     }
 
     // ---------------------------------------------------------------- Visages

@@ -28,6 +28,7 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersion
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Dépôt GitHub public dont les releases servent de source de mises à jour
         val updateRepo = (findProperty("pelliculeUpdateRepo") as String?).orEmpty()
         buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
@@ -108,6 +109,9 @@ dependencies {
     implementation(libs.biometric)
 
     testImplementation(libs.junit)
+    androidTestImplementation(libs.test.runner)
+    androidTestImplementation(libs.test.ext.junit)
+    androidTestImplementation(libs.test.uiautomator)
     testImplementation(libs.json)
     testImplementation(libs.coroutines.test)
 }
