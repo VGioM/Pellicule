@@ -201,3 +201,70 @@ fun straightenScale(w: Int, h: Int, degrees: Float): Float {
     val c = kotlin.math.cos(r); val s = kotlin.math.sin(r)
     return maxOf((w * c + h * s) / w, (w * s + h * c) / h).toFloat()
 }
+
+
+/** Gomme magique : calculs autour du modèle (zone traitée, masque élargi, fondu des bords). */
+object Inpaint {
+    /** Taille d'entrée du modèle (LaMa : 512 × 512). */
+    const val SIZE = 512
+
+    /**
+     * Zone envoyée au modèle autour de ce qu'on a peint ([l], [t], [r], [b] : bords, exclus à droite et en bas) :
+     * deux fois plus grande que le tracé (le modèle a besoin du décor autour), carrée si l'image le permet,
+     * au moins [SIZE] px si l'image est assez grande. Renvoie gauche, haut, droite, bas.
+     */
+    fun region(l: Int, t: Int, r: Int, b: Int, w: Int, h: Int): IntArray {
+        val side = maxOf((maxOf(r - l, b - t) * 2), minOf(SIZE, maxOf(w, h)))
+        val sw = minOf(side, w); val sh = minOf(side, h)
+        val cx = (l + r) / 2; val cy = (t + b) / 2
+        val left = (cx - sw / 2).coerceIn(0, w - sw); val top = (cy - sh / 2).coerceIn(0, h - sh)
+        // Le tracé entier doit être dedans (cas d'un tracé plus large que l'image n'en laisse de place)
+        val L = minOf(left, l); val T = minOf(top, t)
+        return intArrayOf(L, T, maxOf(L + sw, r).coerceAtMost(w), maxOf(T + sh, b).coerceAtMost(h))
+    }
+
+    /** Élargit un masque de [radius] pixels (carré, en deux passes). */
+    fun dilate(m: BooleanArray, w: Int, h: Int, radius: Int): BooleanArray {
+        if (radius <= 0) return m.copyOf()
+        val tmp = BooleanArray(m.size)
+        for (y in 0 until h) {
+            // passe gauche → droite puis droite → gauche : distance au point marqué le plus proche
+            var last = Int.MIN_VALUE / 2
+            for (x in 0 until w) { if (m[y * w + x]) last = x; if (x - last <= radius) tmp[y * w + x] = true }
+            last = Int.MAX_VALUE / 2
+            for (x in w - 1 downTo 0) { if (m[y * w + x]) last = x; if (last - x <= radius) tmp[y * w + x] = true }
+        }
+        val out = BooleanArray(m.size)
+        for (x in 0 until w) {
+            var last = Int.MIN_VALUE / 2
+            for (y in 0 until h) { if (tmp[y * w + x]) last = y; if (y - last <= radius) out[y * w + x] = true }
+            last = Int.MAX_VALUE / 2
+            for (y in h - 1 downTo 0) { if (tmp[y * w + x]) last = y; if (last - y <= radius) out[y * w + x] = true }
+        }
+        return out
+    }
+
+    /** Flou en boîte (deux passes) : bords adoucis du masque, pour un raccord invisible. */
+    fun blur(a: FloatArray, w: Int, h: Int, radius: Int): FloatArray {
+        if (radius <= 0) return a.copyOf()
+        val tmp = FloatArray(a.size); val out = FloatArray(a.size)
+        val n = 2 * radius + 1
+        for (y in 0 until h) {
+            var sum = 0f
+            for (x in -radius..radius) sum += a[y * w + x.coerceIn(0, w - 1)]
+            for (x in 0 until w) {
+                tmp[y * w + x] = sum / n
+                sum += a[y * w + (x + radius + 1).coerceAtMost(w - 1)] - a[y * w + (x - radius).coerceAtLeast(0)]
+            }
+        }
+        for (x in 0 until w) {
+            var sum = 0f
+            for (y in -radius..radius) sum += tmp[y.coerceIn(0, h - 1) * w + x]
+            for (y in 0 until h) {
+                out[y * w + x] = sum / n
+                sum += tmp[(y + radius + 1).coerceAtMost(h - 1) * w + x] - tmp[(y - radius).coerceAtLeast(0) * w + x]
+            }
+        }
+        return out
+    }
+}

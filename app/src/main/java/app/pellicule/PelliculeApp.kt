@@ -33,6 +33,7 @@ class PelliculeApp : Application(), SingletonImageLoader.Factory {
 
     /** Modèles d'IA et analyse : chargés seulement quand on s'en sert. */
     val models by lazy { Models(this) }
+    val eraser by lazy { app.pellicule.ai.Eraser(models) }
     /** Albums à soi (des listes de photos, rien n'est déplacé). */
     val albums by lazy { app.pellicule.data.UserAlbums(java.io.File(filesDir, "albums.json")) }
     val geocoder by lazy { assets.open("cities.dat").use { Geocoder.load(it) } }

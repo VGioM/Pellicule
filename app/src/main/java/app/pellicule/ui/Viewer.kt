@@ -360,13 +360,25 @@ private fun MotionVideo(m: Media, offset: Long, onEnd: () -> Unit) {
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun VideoPage(m: Media, active: Boolean, onChrome: (Boolean) -> Unit) {
+    // Page voisine (préparée d'avance par le carrousel) : juste la vignette, sans lecteur ni décodeur vidéo
+    if (!active) {
+        AsyncImage(ImageRequest.Builder(LocalContext.current).data(m.uri).size(1080).build(), m.name,
+            contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 68.dp))
+        return
+    }
+    ActiveVideo(m, onChrome)
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun ActiveVideo(m: Media, onChrome: (Boolean) -> Unit) {
     val context = LocalContext.current
     val player = remember(m.id) { ExoPlayer.Builder(context).build() }
     DisposableEffect(m.id) {
         player.setMediaItem(MediaItem.fromUri(m.uri)); player.prepare()
         onDispose { player.release() }
     }
-    LaunchedEffect(active) { player.playWhenReady = active; if (!active) player.pause() }
+    LaunchedEffect(Unit) { player.playWhenReady = true }
     AndroidView({ PlayerView(it).apply {
         this.player = player
         controllerShowTimeoutMs = 2500

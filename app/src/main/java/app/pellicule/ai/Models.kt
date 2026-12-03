@@ -31,7 +31,7 @@ class Models(private val context: Context) {
         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
     }
 
-    private fun session(asset: String): OrtSession {
+    private fun session(asset: String, options: OrtSession.SessionOptions = opts): OrtSession {
         // Copie depuis l'APK une seule fois par version (ONNX Runtime lit un fichier)
         val dir = File(context.noBackupFilesDir, "models").apply { mkdirs() }
         val f = File(dir, asset)
@@ -44,7 +44,7 @@ class Models(private val context: Context) {
             tmp.renameTo(f)
             marker.writeText(stamp)
         }
-        return env.createSession(f.path, opts)
+        return env.createSession(f.path, options)
     }
 
     private val clipImage by lazy { session("clip_image.onnx") }
@@ -93,6 +93,57 @@ class Models(private val context: Context) {
             clipText.run(mapOf("input_ids" to t)).use { r ->
                 @Suppress("UNCHECKED_CAST")
                 return FaceMath.normalize((r[0].value as Array<FloatArray>)[0])
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Gomme magique
+
+    /**
+     * Le modèle de la gomme (208 Mo) n'est chargé que pendant la retouche, sans réserve de mémoire
+     * gardée entre deux effacements, et libéré en quittant l'éditeur ([releaseInpaint]).
+     */
+    private var inpaintSession: OrtSession? = null
+    private val inpaintOpts = OrtSession.SessionOptions().apply {
+        setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
+        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+        setCPUArenaAllocator(false)
+        setMemoryPatternOptimization(false)
+    }
+
+    @Synchronized
+    private fun inpaintModel(): OrtSession = inpaintSession ?: session("inpaint.onnx", inpaintOpts).also { inpaintSession = it }
+
+    @Synchronized
+    fun releaseInpaint() { inpaintSession?.close(); inpaintSession = null }
+
+    /**
+     * LaMa : [px] l'image 512 × 512 (ARGB), [mask] ce qu'il faut effacer. Renvoie l'image refaite (ARGB).
+     * Le modèle attend l'image en 0-1 avec la zone à effacer mise à zéro, et rend des valeurs 0-255.
+     */
+    @Synchronized
+    fun inpaint(px: IntArray, mask: BooleanArray): IntArray {
+        val n = app.pellicule.data.Inpaint.SIZE
+        val plane = n * n
+        val img = floats(3 * plane); val msk = floats(plane)
+        for (i in 0 until plane) {
+            val keep = if (mask[i]) 0f else 1f
+            val p = px[i]
+            img.put(i, ((p shr 16) and 0xFF) / 255f * keep)
+            img.put(plane + i, ((p shr 8) and 0xFF) / 255f * keep)
+            img.put(2 * plane + i, (p and 0xFF) / 255f * keep)
+            msk.put(i, 1f - keep)
+        }
+        val shape = longArrayOf(1, 3, n.toLong(), n.toLong())
+        OnnxTensor.createTensor(env, img, shape).use { ti ->
+            OnnxTensor.createTensor(env, msk, longArrayOf(1, 1, n.toLong(), n.toLong())).use { tm ->
+                inpaintModel().run(mapOf("image" to ti, "mask" to tm)).use { r ->
+                    val out = (r[0] as OnnxTensor).floatBuffer
+                    return IntArray(plane) { i ->
+                        fun c(k: Int) = out.get(k * plane + i).toInt().coerceIn(0, 255)
+                        (0xFF shl 24) or (c(0) shl 16) or (c(1) shl 8) or c(2)
+                    }
+                }
             }
         }
     }

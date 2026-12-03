@@ -117,3 +117,18 @@ dependencies {
     testImplementation(libs.json)
     testImplementation(libs.coroutines.test)
 }
+
+
+// Gomme magique : le modèle LaMa (208 Mo) est rangé en morceaux de moins de 100 Mo (limite de GitHub),
+// recollés à la compilation dans les ressources de l'appli
+abstract class MergeInpaint : DefaultTask() {
+    @get:InputFiles abstract val parts: ConfigurableFileCollection
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @TaskAction fun merge() {
+        val f = outputDir.get().file("models/inpaint.onnx").asFile
+        f.parentFile.mkdirs()
+        f.outputStream().use { o -> parts.files.sortedBy { it.name }.forEach { p -> p.inputStream().use { it.copyTo(o) } } }
+    }
+}
+val mergeInpaint = tasks.register<MergeInpaint>("mergeInpaint") { parts.from(fileTree("models-src") { include("inpaint.onnx.part*") }) }
+androidComponents { onVariants { v -> v.sources.assets?.addGeneratedSourceDirectory(mergeInpaint, MergeInpaint::outputDir) } }
