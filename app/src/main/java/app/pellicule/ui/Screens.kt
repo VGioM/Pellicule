@@ -35,6 +35,9 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.PhotoAlbum
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Favorite
@@ -132,10 +135,13 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SelectionBar(vm: MainViewModel, all: List<Media>, onMove: (List<Media>, Boolean) -> Unit, onLock: (List<Media>) -> Unit) {
+fun SelectionBar(vm: MainViewModel, all: List<Media>, onMove: (List<Media>, Boolean) -> Unit, onLock: (List<Media>) -> Unit,
+                 onRemoveFromAlbum: ((List<Media>) -> Unit)? = null) {
     val context = LocalContext.current
     val selection by vm.selection.collectAsState()
     var menu by remember { mutableStateOf(false) }
+    var addingTo by remember { mutableStateOf<List<Media>?>(null) }
+    addingTo?.let { AddToAlbumDialog(vm, it) { addingTo = null } }
     val items = all.filter { it.id in selection }
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
@@ -149,8 +155,11 @@ fun SelectionBar(vm: MainViewModel, all: List<Media>, onMove: (List<Media>, Bool
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Plus") }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("Tout sélectionner") }, { menu = false; vm.select(all.map { it.id }, true) })
-                    DropdownMenuItem({ Text("Déplacer vers un album") }, { menu = false; onMove(items, true) }, leadingIcon = { Icon(Icons.Rounded.DriveFileMove, null) })
-                    DropdownMenuItem({ Text("Copier vers un album") }, { menu = false; onMove(items, false) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) })
+                    DropdownMenuItem({ Text("Ajouter à un album") }, { menu = false; addingTo = items }, leadingIcon = { Icon(Icons.Rounded.PhotoAlbum, null) })
+                    if (onRemoveFromAlbum != null) DropdownMenuItem({ Text("Retirer de l'album") }, { menu = false; onRemoveFromAlbum(items) },
+                        leadingIcon = { Icon(Icons.Rounded.RemoveCircleOutline, null) })
+                    DropdownMenuItem({ Text("Déplacer vers un dossier") }, { menu = false; onMove(items, true) }, leadingIcon = { Icon(Icons.Rounded.DriveFileMove, null) })
+                    DropdownMenuItem({ Text("Copier vers un dossier") }, { menu = false; onMove(items, false) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) })
                     DropdownMenuItem({ Text("Dossier verrouillé") }, { menu = false; onLock(items) }, leadingIcon = { Icon(Icons.Rounded.Lock, null) })
                 }
             }
@@ -158,7 +167,7 @@ fun SelectionBar(vm: MainViewModel, all: List<Media>, onMove: (List<Media>, Bool
     )
 }
 
-/** Choix de l'album d'arrivée (déplacer ou copier), ou nouvel album. */
+/** Choix du dossier d'arrivée (déplacer ou copier), ou nouveau dossier. */
 @Composable
 fun AlbumPicker(vm: MainViewModel, move: Boolean, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val all by vm.repo.all.collectAsState()
@@ -169,7 +178,7 @@ fun AlbumPicker(vm: MainViewModel, move: Boolean, onDismiss: () -> Unit, onPick:
         onDismissRequest = onDismiss,
         title = { Text(if (move) "Déplacer vers" else "Copier vers") },
         text = {
-            if (creating) OutlinedTextField(name, { name = it }, label = { Text("Nom du nouvel album") }, singleLine = true,
+            if (creating) OutlinedTextField(name, { name = it }, label = { Text("Nom du nouveau dossier") }, singleLine = true,
                 supportingText = { Text("Il sera créé dans « Pictures ».") })
             else androidx.compose.foundation.lazy.LazyColumn(Modifier.height(360.dp)) {
                 item {
@@ -178,7 +187,7 @@ fun AlbumPicker(vm: MainViewModel, move: Boolean, onDismiss: () -> Unit, onPick:
                             Text("+", fontSize = 24.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
                         Spacer(Modifier.width(14.dp))
-                        Text("Nouvel album", fontSize = 16.sp)
+                        Text("Nouveau dossier", fontSize = 16.sp)
                     }
                 }
                 items(albums, key = { it.id }) { a ->
@@ -249,6 +258,13 @@ fun AlbumsScreen(vm: MainViewModel) {
     val people by vm.people.collectAsState()
     val places by vm.places.collectAsState()
     val albums = remember(all) { MediaRepo.albums(all) }
+    val myAlbums by vm.app.albums.all.collectAsState()
+    val byId = remember(all) { all.associateBy { it.id } }
+    var creatingAlbum by remember { mutableStateOf(false) }
+    if (creatingAlbum) AlbumNameDialog("Nouvel album", "", "Créer", { creatingAlbum = false }) { name ->
+        creatingAlbum = false
+        vm.push(Screen.MyAlbum(vm.createAlbum(name, emptyList())))
+    }
     LazyVerticalGrid(state = vm.gridState(vm.current), columns = GridCells.Adaptive(160.dp), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) { BigTitle("Albums") }
@@ -306,6 +322,17 @@ fun AlbumsScreen(vm: MainViewModel) {
                 }
             }
         }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("Mes albums", Modifier.weight(1f))
+                TextButton(onClick = { creatingAlbum = true }) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(4.dp)); Text("Nouvel album") }
+            }
+        }
+        if (myAlbums.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Text("Rassemble des photos sans les déplacer ni les copier : sélectionne-les (appui long), puis ⋮ › Ajouter à un album.",
+                fontSize = 13.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp))
+        }
+        items(myAlbums, key = { "mine-" + it.id }) { a -> MyAlbumCard(vm, a, byId) }
         item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("Dossiers") }
         items(albums, key = { it.id }) { a ->
             var menu by remember { mutableStateOf(false) }
@@ -352,11 +379,11 @@ fun PersonBubble(vm: MainViewModel, p: Person, size: Int = 72, onClick: () -> Un
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SetScreen(vm: MainViewModel, title: String, items: List<Media>?, onMove: (List<Media>, Boolean) -> Unit, onLock: (List<Media>) -> Unit,
-              empty: String = "Rien ici", actions: @Composable () -> Unit = {}) {
+              empty: String = "Rien ici", onRemoveFromAlbum: ((List<Media>) -> Unit)? = null, actions: @Composable () -> Unit = {}) {
     val selection by vm.selection.collectAsState()
     val columns by vm.store.columns.collectAsState()
     Column(Modifier.fillMaxSize()) {
-        if (selection.isNotEmpty()) SelectionBar(vm, items.orEmpty(), onMove, onLock)
+        if (selection.isNotEmpty()) SelectionBar(vm, items.orEmpty(), onMove, onLock, onRemoveFromAlbum)
         else TopAppBar(
             navigationIcon = { IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Retour") } },
             title = {
@@ -410,7 +437,8 @@ fun PersonScreen(vm: MainViewModel, p: Person, onMove: (List<Media>, Boolean) ->
         }
     }
     if (naming) {
-        var name by remember { mutableStateOf(p.name ?: "") }
+        // Nom actuel tout sélectionné : taper le remplace (au lieu de s'ajouter devant)
+        var name by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(p.name ?: "", androidx.compose.ui.text.TextRange(0, (p.name ?: "").length))) }
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
         AlertDialog(
@@ -421,7 +449,7 @@ fun PersonScreen(vm: MainViewModel, p: Person, onMove: (List<Media>, Boolean) ->
                     supportingText = { Text("Donne le même nom à deux groupes pour les réunir.") },
                     modifier = Modifier.focusRequester(focus))
             },
-            confirmButton = { TextButton(onClick = { naming = false; vm.app.indexer.rename(p, name); vm.back() }) { Text("OK") } },
+            confirmButton = { TextButton(onClick = { naming = false; vm.app.indexer.rename(p, name.text); vm.back() }) { Text("OK") } },
             dismissButton = { TextButton(onClick = { naming = false }) { Text("Annuler") } },
         )
     }

@@ -75,6 +75,7 @@ import app.pellicule.ui.CollectionKind
 import app.pellicule.ui.EditorScreen
 import app.pellicule.ui.LockedScreen
 import app.pellicule.ui.MainViewModel
+import app.pellicule.ui.MyAlbumScreen
 import app.pellicule.ui.PelliculeTheme
 import app.pellicule.ui.PeopleScreen
 import app.pellicule.ui.PersonScreen
@@ -234,6 +235,7 @@ private fun Root(vm: MainViewModel, access: Access, onAccessChanged: () -> Unit)
                         is Screen.Viewer -> key(current) { ViewerScreen(vm, current.items, current.start, onMove, onLock) }
                         is Screen.Editor -> key(current) { EditorScreen(vm, current.media) }
                         is Screen.Trim -> key(current) { TrimScreen(vm, current.media) }
+                        is Screen.MyAlbum -> key(current) { MyAlbumScreen(vm, current.id, onMove, onLock) }
                         Screen.Clean -> CleanScreen(vm)
                         is Screen.CleanList -> CleanListScreen(vm, current.kind)
                     }

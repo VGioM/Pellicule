@@ -30,7 +30,7 @@ Pensée pour GrapheneOS (et tout Android 11+), en remplacement de Google Photos 
 | ✨ **Souvenirs** | « Il y a 1 an », « Il y a 2 ans »… en haut de la chronologie. |
 | 🖼️ **Visionneuse** | Balayer, zoomer (pincer, double toucher), glisser vers le bas pour fermer, diaporama, infos (date, appareil, objectif, réglages, taille, lieu). |
 | 🎬 **Vidéos et photos animées** | Lecteur intégré (avance/retour rapide) ; les photos animées des Pixel (« Motion Photos ») se lisent d'un toucher. **Couper une vidéo** : deux poignées sur une bande d'images, la copie garde la date de l'original. |
-| 📚 **Albums** | Favoris, vidéos, captures d'écran, et chaque dossier de photos (appareil photo, téléchargements…) ; un dossier peut être masqué de la chronologie (autocollants d'une messagerie…). |
+| 📚 **Albums** | **Tes albums** : rassemble des photos sans les déplacer ni les copier (une photo peut être dans plusieurs albums). Et aussi : favoris, vidéos, captures d'écran, et chaque dossier de photos (appareil photo, téléchargements…) ; un dossier peut être masqué de la chronologie (autocollants d'une messagerie…). |
 
 ### Retrouver
 | | |
@@ -44,7 +44,7 @@ Pensée pour GrapheneOS (et tout Android 11+), en remplacement de Google Photos 
 ### Ranger
 | | |
 |---|---|
-| ✋ **Sélection** | Appui long, puis glisser pour en prendre une série ; ou toute une journée d'un coup. Partager, favoris, supprimer, déplacer ou copier vers un album (ou un nouveau). |
+| ✋ **Sélection** | Appui long, puis glisser pour en prendre une série ; ou toute une journée d'un coup. Partager, favoris, supprimer, ajouter à un album, déplacer ou copier vers un dossier. |
 | ✏️ **Retouche** | Recadrer (libre, 1:1, 4:3…), redresser (au demi-degré près, sans coin vide), pivoter, retourner, luminosité, contraste, saturation, chaleur, 7 filtres. Enregistre une copie : l'original reste intact. |
 | 🧹 **Nettoyer** | Libère de la place : photos semblables (rafales, doubles prises : la plus nette est gardée), copies exactes, photos floues, grosses vidéos, anciennes captures d'écran. Tu revois tout avant ; rien ne part sans passer par la corbeille. |
 | 🗑️ **Corbeille** | Celle d'Android : 30 jours pour changer d'avis, « Annuler » juste après. |

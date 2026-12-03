@@ -14,6 +14,7 @@ import app.pellicule.data.straightenScale
 import app.pellicule.data.Geocoder
 import app.pellicule.data.MotionPhoto
 import app.pellicule.data.Timeline
+import app.pellicule.data.UserAlbums
 import app.pellicule.vault.VaultCorruptException
 import app.pellicule.vault.VaultCrypto
 import org.junit.Assert.assertArrayEquals
@@ -278,5 +279,29 @@ class PureTest {
             val ix = (x * Math.cos(a) - y * Math.sin(a)) / s; val iy = (x * Math.sin(a) + y * Math.cos(a)) / s
             assertTrue(kotlin.math.abs(ix) <= w / 2 + 0.5 && kotlin.math.abs(iy) <= h / 2 + 0.5)
         }
+    }
+
+    @Test fun userAlbumsPersistAndDeduplicate() {
+        val f = File.createTempFile("albums", ".json").apply { delete() }
+        val a = UserAlbums(f)
+        val id = a.create("  Vacances  ", listOf(3L, 1L, 3L))
+        assertEquals("Vacances", a.get(id)!!.name)
+        assertEquals(listOf(3L, 1L), a.get(id)!!.items)
+        assertEquals(1, a.add(id, listOf(1L, 7L)))        // 1 déjà dedans
+        assertEquals(listOf(3L, 1L, 7L), a.get(id)!!.items)
+        a.remove(id, listOf(3L))
+        a.rename(id, "Été 2026")
+        a.rename(id, "   ")                                  // nom vide : ignoré
+        val other = a.create("Famille")
+        // Relu depuis le disque : tout est là
+        val again = UserAlbums(f)
+        assertEquals(listOf("Été 2026", "Famille"), again.all.value.map { it.name })
+        assertEquals(listOf(1L, 7L), again.get(id)!!.items)
+        again.delete(other)
+        assertEquals(1, UserAlbums(f).all.value.size)
+        // Fichier abîmé : aucun album plutôt qu'un plantage
+        f.writeText("{pas du json")
+        assertEquals(0, UserAlbums(f).all.value.size)
+        f.delete()
     }
 }

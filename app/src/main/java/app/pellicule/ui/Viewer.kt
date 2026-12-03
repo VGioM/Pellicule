@@ -139,6 +139,7 @@ fun ViewerScreen(vm: MainViewModel, items0: List<Media>, start: Int, onMove: (Li
     var chrome by remember { mutableStateOf(true) }
     var info by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var addingTo by remember { mutableStateOf(false) }
     var slideshow by remember { mutableStateOf(false) }
     var dragY by remember { mutableFloatStateOf(0f) }
     val all by vm.repo.all.collectAsState()
@@ -191,8 +192,9 @@ fun ViewerScreen(vm: MainViewModel, items0: List<Media>, start: Int, onMove: (Li
                         DropdownMenu(menu, { menu = false }) {
                             if (inGallery) {
                                 DropdownMenuItem({ Text("Diaporama") }, { menu = false; slideshow = true })
-                                DropdownMenuItem({ Text("Déplacer vers un album") }, { menu = false; onMove(listOf(live), true) })
-                                DropdownMenuItem({ Text("Copier vers un album") }, { menu = false; onMove(listOf(live), false) })
+                                DropdownMenuItem({ Text("Ajouter à un album") }, { menu = false; addingTo = true })
+                                DropdownMenuItem({ Text("Déplacer vers un dossier") }, { menu = false; onMove(listOf(live), true) })
+                                DropdownMenuItem({ Text("Copier vers un dossier") }, { menu = false; onMove(listOf(live), false) })
                                 DropdownMenuItem({ Text("Dossier verrouillé") }, { menu = false; onLock(listOf(live)) })
                             }
                             if (!live.isVideo) DropdownMenuItem({ Text("Utiliser comme (fond d'écran, contact…)") }, { menu = false; useAs(context, live) })
@@ -219,6 +221,7 @@ fun ViewerScreen(vm: MainViewModel, items0: List<Media>, start: Int, onMove: (Li
         }
     }
     if (info) ModalBottomSheet(onDismissRequest = { info = false }) { InfoSheet(vm, live) }
+    if (addingTo) AddToAlbumDialog(vm, listOf(live)) { addingTo = false }
 }
 
 @Composable

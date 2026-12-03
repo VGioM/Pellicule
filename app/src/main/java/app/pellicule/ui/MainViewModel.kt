@@ -48,6 +48,8 @@ sealed interface Screen {
     data class Trim(val media: Media) : Screen
     data object Clean : Screen
     data class CleanList(val kind: CleanKind) : Screen
+    /** Un album à soi (liste de photos). */
+    data class MyAlbum(val id: String) : Screen
 }
 
 /** Les suggestions de « Nettoyer ». */
@@ -280,6 +282,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stopIndexing() { indexJob?.cancel() }
+
+    // ---------------------------------------------------------------- Albums à soi
+
+    private fun added(n: Int) = plural(n, "élément") + " ajouté" + if (n > 1) "s" else ""
+
+    fun addToAlbum(albumId: String, items: List<Media>) {
+        val n = app.albums.add(albumId, items.map { it.id })
+        val name = app.albums.get(albumId)?.name.orEmpty()
+        clearSelection()
+        if (n == 0) say("Déjà dans « $name »") else say(added(n) + " à « $name »", "Voir") { push(Screen.MyAlbum(albumId)) }
+    }
+
+    fun createAlbum(name: String, items: List<Media>): String {
+        val id = app.albums.create(name, items.map { it.id })
+        clearSelection()
+        if (items.isNotEmpty()) say("Album « ${app.albums.get(id)?.name} » créé : " + added(items.size).replaceFirstChar { it.lowercase() }, "Voir") { push(Screen.MyAlbum(id)) }
+        return id
+    }
+
+    fun removeFromAlbum(albumId: String, items: List<Media>) {
+        val before = app.albums.get(albumId) ?: return
+        app.albums.remove(albumId, items.map { it.id })
+        clearSelection()
+        say(plural(items.size, "élément") + " retiré" + (if (items.size > 1) "s" else "") + " de l'album", "Annuler") {
+            // Remis à leur place d'origine
+            app.albums.setItems(albumId, before.items)
+        }
+    }
+
+    fun renameAlbum(albumId: String, name: String) = app.albums.rename(albumId, name)
+
+    fun deleteAlbum(albumId: String) {
+        val list = app.albums.all.value
+        val i = list.indexOfFirst { it.id == albumId }
+        val album = list.getOrNull(i) ?: return
+        app.albums.delete(albumId)
+        back()
+        say("Album « ${album.name} » supprimé (les photos restent dans la galerie)", "Annuler") { app.albums.restore(album, i) }
+    }
 
     // ---------------------------------------------------------------- Nettoyer
 
