@@ -238,6 +238,7 @@ private fun Root(vm: MainViewModel, access: Access, onAccessChanged: () -> Unit)
                         is Screen.Trim -> key(current) { TrimScreen(vm, current.media) }
                         is Screen.MyAlbum -> key(current) { MyAlbumScreen(vm, current.id, onMove, onLock) }
                         Screen.Map -> MapScreen(vm)
+                        Screen.WifiShare -> app.pellicule.ui.WifiShareScreen(vm)
                         is Screen.MapPhotos -> {
                             val set = current.ids.toSet()
                             val items = all?.filter { it.id in set }

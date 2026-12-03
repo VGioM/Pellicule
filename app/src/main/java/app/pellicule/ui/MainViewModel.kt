@@ -53,6 +53,8 @@ sealed interface Screen {
     data class MapPhotos(val ids: List<Long>) : Screen
     /** Un album à soi (liste de photos). */
     data class MyAlbum(val id: String) : Screen
+    /** Partage Wi-Fi avec un ordinateur (sauvegarde, envoi de fichiers). */
+    data object WifiShare : Screen
 }
 
 /** Les suggestions de « Nettoyer ». */

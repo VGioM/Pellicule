@@ -356,4 +356,21 @@ class PureTest {
             app.pellicule.update.Updater.changelog(json, "2.0.5"))
         org.junit.Assert.assertEquals("", app.pellicule.update.Updater.changelog(json, "2.0.10"))
     }
+
+    @org.junit.Test fun lanShareHelpers() {
+        val L = app.pellicule.data.LanHttp
+        val req = L.readRequest("GET /thumb/12?x=a%20b HTTP/1.1\r\nHost: t\r\nCookie: a=1; pk=abc\r\n\r\n".byteInputStream())!!
+        org.junit.Assert.assertEquals("GET", req.method); org.junit.Assert.assertEquals("/thumb/12", req.path)
+        org.junit.Assert.assertEquals("a b", req.query["x"]); org.junit.Assert.assertEquals("abc", req.cookie("pk"))
+        org.junit.Assert.assertNull(L.readRequest("".byteInputStream()))
+        org.junit.Assert.assertEquals("a_b_.jpg", L.safeName("a/b:.jpg"))
+        org.junit.Assert.assertEquals("fichier", L.safeName("../"))
+        org.junit.Assert.assertEquals(listOf("A/p.jpg", "A/P (2).jpg", "B/p.jpg", "A/p (3).jpg"), L.uniqueNames(listOf("A/p.jpg", "A/P.jpg", "B/p.jpg", "A/p.jpg")))
+        org.junit.Assert.assertEquals("image/jpeg", L.mimeOf("IMG.JPG")); org.junit.Assert.assertNull(L.mimeOf("virus.exe"))
+        var t = 0L
+        val a = app.pellicule.data.LanHttp.Attempts { t }
+        repeat(5) { a.failed("ip") }
+        org.junit.Assert.assertTrue(a.blocked("ip"))
+        t = 61_000; org.junit.Assert.assertFalse(a.blocked("ip"))
+    }
 }

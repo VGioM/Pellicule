@@ -81,6 +81,14 @@ fun SettingsScreen(vm: MainViewModel) {
         TopAppBar(navigationIcon = { IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Retour") } }, title = { Text("Réglages") })
         LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
+                SectionTitle("Ordinateur")
+                Row(Modifier.fillMaxWidth().clickable { vm.push(Screen.WifiShare) }.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    Column {
+                        Text("Partage Wi-Fi avec un ordinateur", fontSize = 16.sp, color = c.onSurface)
+                        Text("Sauvegarde tes photos sur l'ordinateur, ou envoie-en sur le téléphone, depuis un navigateur, sans câble ni Internet.",
+                            fontSize = 13.sp, color = c.onSurfaceVariant)
+                    }
+                }
                 SectionTitle("Analyse sur le téléphone")
                 SwitchRow("Recherche par le contenu, personnes et choses",
                     "Les photos sont analysées par des modèles d'IA intégrés à Pellicule. Rien ne quitte le téléphone.", ai) { on ->

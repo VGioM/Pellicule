@@ -39,6 +39,7 @@ Pensée pour GrapheneOS (et tout Android 11+), en remplacement de Google Photos 
 | 🙂 **Personnes** | Les visages sont regroupés automatiquement ; donne-leur un nom, puis cherche-les par ce nom. Même nom sur deux groupes : ils sont réunis. |
 | 📍 **Lieux et carte** | Les photos rangées par ville, et **sur une carte du monde** (zoom, photos regroupées par endroit). Base de 65 000 villes et fond de carte inclus dans l'appli : aucune requête en ligne. |
 | 🐾 **Choses** | Catégories automatiques : animaux, chiens, chats, nourriture, plages, montagnes, neige, documents, peintures… |
+| 💻 **Partage Wi-Fi** | Réglages › Partage Wi-Fi : depuis le navigateur de l'ordinateur (même réseau, code à 6 chiffres), parcours tes photos, télécharge tout, une sélection ou seulement les nouvelles depuis la dernière sauvegarde (zip en qualité d'origine, rangé par album), ou envoie des photos de l'ordinateur vers le téléphone. Sans câble ni Internet. |
 | 🔤 **Texte dans les photos** | Le texte des documents, captures d'écran, tickets et panneaux est lu sur le téléphone : cherche un mot qui y figure, ou copie le texte depuis les infos de la photo. |
 | 📅 **Dates** | « juillet 2026 », « 2025 », un nom de dossier ou de fichier. |
 
