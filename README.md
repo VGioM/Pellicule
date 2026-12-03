@@ -76,7 +76,7 @@ Pensée pour GrapheneOS (et tout Android 11+), en remplacement de Google Photos 
 
 Télécharge `Pellicule-x.y.z.apk` dans la [dernière version](../../releases/latest) et ouvre-le sur le téléphone (processeur 64 bits ARM, comme tous les téléphones récents). Ensuite, Pellicule se met à jour toute seule (Réglages › Mises à jour de Pellicule).
 
-L'APK pèse environ 190 Mo : ce sont surtout les modèles d'IA (recherche, lecture du texte, visages), pour que rien ne passe par Internet.
+L'APK pèse environ 210 Mo : ce sont surtout les modèles d'IA (recherche, lecture du texte, visages), pour que rien ne passe par Internet. Ils sont lus directement dans l'appli, sans être recopiés sur le stockage.
 
 ## 🛠️ Compiler
 

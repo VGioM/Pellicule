@@ -32,20 +32,22 @@ class Models(private val context: Context) {
         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
     }
 
+    /** Modèles lus directement dans l'APK (rangés sans compression) : aucune copie sur le stockage. */
+    private val mapped = java.util.Collections.synchronizedList(ArrayList<ByteBuffer>())
+
     private fun session(asset: String, options: OrtSession.SessionOptions = opts): OrtSession {
-        // Copie depuis l'APK une seule fois par version (ONNX Runtime lit un fichier)
-        val dir = File(context.noBackupFilesDir, "models").apply { mkdirs() }
-        val f = File(dir, asset)
-        val marker = File(dir, "$asset.version")
-        // Recopié à chaque installation (même numéro de version : modèle peut-être changé)
-        val stamp = "${BuildConfig.VERSION_CODE}-" + runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
-        if (!f.exists() || marker.takeIf { it.exists() }?.readText() != stamp) {
-            val tmp = File(dir, "$asset.tmp")
-            context.assets.open("models/$asset").use { i -> tmp.outputStream().use { o -> i.copyTo(o, 1 shl 20) } }
-            tmp.renameTo(f)
-            marker.writeText(stamp)
+        val buf = context.assets.openFd("models/$asset").use { fd ->
+            java.io.FileInputStream(fd.fileDescriptor).channel.use { ch ->
+                ch.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.length)
+            }
         }
-        return env.createSession(f.path, options)
+        mapped += buf
+        return env.createSession(buf, options)
+    }
+
+    init {
+        // Copies des modèles faites par les versions précédentes (jusqu'à 400 Mo) : plus utiles
+        File(context.noBackupFilesDir, "models").takeIf { it.exists() }?.deleteRecursively()
     }
 
     private val clipImage by lazy { session("clip_image.onnx") }

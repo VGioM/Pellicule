@@ -71,6 +71,11 @@ android {
         buildConfig = true
     }
 
+    // Modèles d'IA rangés sans compression : lus directement dans l'APK, sans copie
+    androidResources {
+        noCompress += "onnx"
+    }
+
     packaging {
         // Bibliothèque native compressée dans l'APK : téléchargement plus léger
         jniLibs { useLegacyPackaging = true }
