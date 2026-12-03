@@ -101,7 +101,9 @@ object LanHttp {
  * et tape le code affiché sur le téléphone. Rien ne passe par Internet.
  */
 class LanShare(private val context: Context, private val repo: MediaRepo) {
-    data class Status(val running: Boolean = false, val address: String? = null, val code: String = "", val activity: String? = null, val error: String? = null)
+    /** [fingerprint] : empreinte du certificat (pour vérifier dans le navigateur qu'on parle bien au téléphone). */
+    data class Status(val running: Boolean = false, val address: String? = null, val code: String = "", val activity: String? = null,
+                      val error: String? = null, val fingerprint: String = "")
 
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status.asStateFlow()
@@ -123,20 +125,51 @@ class LanShare(private val context: Context, private val repo: MediaRepo) {
         return null
     }
 
+    /**
+     * Chiffrement (HTTPS) : clé créée une fois dans le coffre de clés d'Android (jamais lisible, même par
+     * Pellicule), avec un certificat signé par le téléphone lui-même. Renvoie le contexte TLS et l'empreinte.
+     */
+    private fun tls(): Pair<javax.net.ssl.SSLContext, String> {
+        val alias = "pellicule-partage-wifi"
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (!ks.containsAlias(alias)) {
+            val kpg = java.security.KeyPairGenerator.getInstance(android.security.keystore.KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
+            val now = System.currentTimeMillis()
+            kpg.initialize(android.security.keystore.KeyGenParameterSpec.Builder(alias, android.security.keystore.KeyProperties.PURPOSE_SIGN)
+                .setAlgorithmParameterSpec(java.security.spec.ECGenParameterSpec("secp256r1"))
+                .setDigests(android.security.keystore.KeyProperties.DIGEST_NONE, android.security.keystore.KeyProperties.DIGEST_SHA256,
+                    android.security.keystore.KeyProperties.DIGEST_SHA384, android.security.keystore.KeyProperties.DIGEST_SHA512)
+                .setCertificateSubject(javax.security.auth.x500.X500Principal("CN=Pellicule, O=Pellicule"))
+                .setCertificateSerialNumber(java.math.BigInteger.valueOf(now))
+                .setCertificateNotBefore(java.util.Date(now - 86_400_000L))
+                .setCertificateNotAfter(java.util.Date(now + 20L * 365 * 86_400_000L))
+                .build())
+            kpg.generateKeyPair()
+        }
+        val kmf = javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm()).apply { init(ks, null) }
+        val ctx = javax.net.ssl.SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, null) }
+        val der = ks.getCertificate(alias).encoded
+        val fp = java.security.MessageDigest.getInstance("SHA-256").digest(der).joinToString(":") { "%02X".format(it) }
+        return ctx to fp
+    }
+
     @Synchronized
     fun start() {
         if (server != null) return
         val ip = wifiAddress() ?: run { _status.value = Status(error = "Pas de Wi-Fi : connecte le téléphone au même réseau que l'ordinateur."); return }
-        val socket = ServerSocket()
+        val (ctx, fingerprint) = runCatching { tls() }.getOrElse {
+            _status.value = Status(error = "Impossible de préparer le chiffrement : ${it.message}"); return
+        }
+        val socket = ctx.serverSocketFactory.createServerSocket() as javax.net.ssl.SSLServerSocket
         socket.reuseAddress = true
         // Port habituel s'il est libre, sinon un autre
-        listOf(8080, 8081, 8888, 0).firstOrNull { p -> runCatching { socket.bind(InetSocketAddress(p)) }.isSuccess }
+        listOf(8443, 8444, 9443, 0).firstOrNull { p -> runCatching { socket.bind(InetSocketAddress(p)) }.isSuccess }
             ?: run { _status.value = Status(error = "Impossible d'ouvrir le partage sur ce réseau."); return }
         server = socket
         tokens.clear()
         if (pool.isShutdown) pool = Executors.newFixedThreadPool(6)
         val code = (100000 + random.nextInt(900000)).toString()
-        _status.value = Status(true, "http://$ip:${socket.localPort}", code)
+        _status.value = Status(true, "https://$ip:${socket.localPort}", code, fingerprint = fingerprint)
         Thread({
             while (!socket.isClosed) {
                 val client = runCatching { socket.accept() }.getOrNull() ?: break
@@ -161,7 +194,7 @@ class LanShare(private val context: Context, private val repo: MediaRepo) {
             s.soTimeout = 30_000
             val input = BufferedInputStream(s.getInputStream())
             val out = s.getOutputStream()
-            val req = LanHttp.readRequest(input) ?: return
+            val req = runCatching { LanHttp.readRequest(input) }.getOrNull() ?: return
             // Seulement le réseau local (box, Wi-Fi) : jamais une adresse d'Internet
             val from = s.inetAddress
             if (!(from.isSiteLocalAddress || from.isLoopbackAddress || from.isLinkLocalAddress)) return
@@ -181,7 +214,7 @@ class LanShare(private val context: Context, private val repo: MediaRepo) {
                 attempts.succeeded(ip)
                 val token = ByteArray(24).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
                 tokens += token
-                return redirect(out, "/", "pk=$token; Path=/; HttpOnly; SameSite=Strict")
+                return redirect(out, "/", "pk=$token; Path=/; HttpOnly; Secure; SameSite=Strict")
             }
             attempts.failed(ip)
             return html(out, 403, loginPage("Code incorrect : regarde l'écran « Partage Wi-Fi » du téléphone."))
