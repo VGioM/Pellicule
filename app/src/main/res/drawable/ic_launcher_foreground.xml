@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Une photo (montagnes et soleil) dans un cadre, sur un fond corail -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M36,34 L72,34 Q78,34 78,40 L78,68 Q78,74 72,74 L36,74 Q30,74 30,68 L30,40 Q30,34 36,34 Z" />
+    <path android:fillColor="#FFE8604C"
+        android:pathData="M35,70 L48,52 L56,62 L62,55 L73,70 Z" />
+    <path android:fillColor="#FFF2A23B"
+        android:pathData="M67,45 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+</vector>

@@ -1,0 +1,368 @@
+package app.pellicule.ui
+
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MotionPhotosOn
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import app.pellicule.data.Geocoder
+import app.pellicule.data.Media
+import app.pellicule.data.MediaOps
+import app.pellicule.data.MotionPhoto
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+
+fun share(context: Context, items: List<Media>) {
+    if (items.isEmpty()) return
+    val uris = items.map { it.uri }
+    val intent = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.first())
+    else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+    intent.type = when {
+        items.all { it.isVideo } -> "video/*"
+        items.none { it.isVideo } -> if (items.size == 1) items.first().mime else "image/*"
+        else -> "*/*"
+    }
+    intent.clipData = ClipData.newRawUri(null, uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(Intent.createChooser(intent, "Partager"))
+}
+
+private fun openWith(context: Context, m: Media) = runCatching {
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(m.uri, m.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Ouvrir avec"))
+}
+
+private fun useAs(context: Context, m: Media) = runCatching {
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_ATTACH_DATA).setDataAndType(m.uri, m.mime)
+        .putExtra("mimeType", m.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Utiliser comme"))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ViewerScreen(vm: MainViewModel, items0: List<Media>, start: Int, onMove: (List<Media>, Boolean) -> Unit, onLock: (List<Media>) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val items = remember(items0) { mutableStateListOf<Media>().apply { addAll(items0) } }
+    if (items.isEmpty()) { LaunchedEffect(Unit) { vm.back() }; return }
+    val pager = rememberPagerState(start.coerceIn(0, items.lastIndex)) { items.size }
+    var chrome by remember { mutableStateOf(true) }
+    var info by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var slideshow by remember { mutableStateOf(false) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val all by vm.repo.all.collectAsState()
+    val current = items.getOrNull(pager.currentPage) ?: items.last()
+    // Favori à jour (après le changement, l'index d'Android est relu)
+    val live = all?.firstOrNull { it.id == current.id } ?: current
+
+    DisposableEffect(Unit) { vm.immersive = true; onDispose { vm.immersive = false } }
+    BackHandler { vm.back() }
+    LaunchedEffect(slideshow, pager.currentPage) {
+        if (!slideshow) return@LaunchedEffect
+        chrome = false
+        delay(4000)
+        if (pager.currentPage < items.lastIndex) pager.animateScrollToPage(pager.currentPage + 1) else slideshow = false
+    }
+
+    fun removeCurrent() {
+        val i = pager.currentPage
+        items.removeAt(i)
+        if (items.isEmpty()) vm.back()
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = (1f - abs(dragY) / 1200f).coerceIn(0.3f, 1f)))) {
+        HorizontalPager(pager, Modifier.fillMaxSize().graphicsLayer { translationY = dragY }, key = { items[it].id }, beyondViewportPageCount = 1) { i ->
+            val m = items[i]
+            if (m.isVideo) VideoPage(m, active = i == pager.currentPage, onChrome = { chrome = it; slideshow = false })
+            else PhotoPage(m, active = i == pager.currentPage, onTap = { chrome = !chrome; slideshow = false },
+                onDrag = { dragY = it }, onDismiss = { vm.back() })
+        }
+        AnimatedVisibility(chrome, enter = fadeIn(), exit = fadeOut()) {
+            Box(Modifier.fillMaxSize()) {
+                // En-tête : date, lieu
+                Row(Modifier.fillMaxWidth().background(Color(0x88000000)).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Retour", tint = Color.White) }
+                    Column(Modifier.weight(1f)) {
+                        Text(SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRENCH).format(Date(live.date)).replaceFirstChar { it.uppercase() },
+                            color = Color.White, fontSize = 16.sp, maxLines = 1)
+                        Text(SimpleDateFormat("HH:mm", Locale.FRENCH).format(Date(live.date)) + " · " + live.bucket, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, maxLines = 1)
+                    }
+                    IconButton(onClick = { info = true }) { Icon(Icons.Rounded.Info, "Infos", tint = Color.White) }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Plus", tint = Color.White) }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem({ Text("Diaporama") }, { menu = false; slideshow = true })
+                            DropdownMenuItem({ Text("Déplacer vers un album") }, { menu = false; onMove(listOf(live), true) })
+                            DropdownMenuItem({ Text("Copier vers un album") }, { menu = false; onMove(listOf(live), false) })
+                            DropdownMenuItem({ Text("Dossier verrouillé") }, { menu = false; onLock(listOf(live)) })
+                            if (!live.isVideo) DropdownMenuItem({ Text("Utiliser comme (fond d'écran, contact…)") }, { menu = false; useAs(context, live) })
+                            DropdownMenuItem({ Text("Ouvrir avec…") }, { menu = false; openWith(context, live) })
+                        }
+                    }
+                }
+                // Actions
+                Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x88000000)).navigationBarsPadding().padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly) {
+                    ViewerAction(Icons.Rounded.Share, "Partager") { share(context, listOf(live)) }
+                    if (!live.isVideo) ViewerAction(Icons.Rounded.Edit, "Modifier") { vm.push(Screen.Editor(live)) }
+                    ViewerAction(if (live.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favori", tint = if (live.favorite) Color(0xFFFF5C6C) else Color.White) {
+                        vm.ask(MediaOps.favoriteRequest(context, listOf(live.uri), !live.favorite)) { }
+                    }
+                    ViewerAction(Icons.Rounded.Delete, "Supprimer") {
+                        vm.ask(MediaOps.trashRequest(context, listOf(live.uri))) { ok ->
+                            if (ok) { vm.say("Mis à la corbeille", "Annuler") { vm.restore(listOf(live)) }; removeCurrent() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (info) ModalBottomSheet(onDismissRequest = { info = false }) { InfoSheet(vm, live) }
+}
+
+@Composable
+private fun ViewerAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color = Color.White, onClick: () -> Unit) {
+    Column(Modifier.clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, label, tint = tint)
+        Text(label, color = Color.White, fontSize = 11.sp)
+    }
+}
+
+/** Photo : pincer pour zoomer, double-toucher, glisser vers le bas pour fermer ; photo animée lisible. */
+@Composable
+private fun PhotoPage(m: Media, active: Boolean, onTap: () -> Unit, onDrag: (Float) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    var playingMotion by remember { mutableStateOf(false) }
+    LaunchedEffect(active) { if (!active) { scale = 1f; offset = Offset.Zero; playingMotion = false } }
+    val motionOffset by produceState<Long?>(null, m.id) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openInputStream(m.uri)?.use { s ->
+                    val head = ByteArray(196_608); var n = 0
+                    while (n < head.size) { val r = s.read(head, n, head.size - n); if (r < 0) break; n += r }
+                    MotionPhoto.videoOffset(head.copyOf(n), m.size)
+                }
+            }.getOrNull()
+        }
+    }
+    Box(Modifier.fillMaxSize()
+        .pointerInput(m.id) {
+            detectTapGestures(onTap = { onTap() }, onDoubleTap = { tap ->
+                if (scale > 1f) { scale = 1f; offset = Offset.Zero }
+                else { scale = 2.5f; offset = (Offset(size.width / 2f, size.height / 2f) - tap) * 1.5f }
+            })
+        }
+        .pointerInput(m.id) {
+            // Zoom et déplacement ; à l'échelle 1, un glissement vertical ferme la photo
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                var vertical = 0f
+                var closing = false
+                do {
+                    val event = awaitPointerEvent()
+                    val zoom = event.calculateZoom()
+                    val pan = event.calculatePan()
+                    if (event.changes.size >= 2 || scale > 1f) {
+                        val c = event.calculateCentroid() - Offset(size.width / 2f, size.height / 2f)
+                        val newScale = (scale * zoom).coerceIn(1f, 8f)
+                        offset = if (newScale == 1f) Offset.Zero else (offset + c) * (newScale / scale) - c + pan
+                        scale = newScale
+                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                    } else if (event.changes.size == 1) {
+                        vertical += pan.y
+                        if (!closing && abs(vertical) > 40 && abs(pan.y) > abs(pan.x)) closing = true
+                        if (closing) { onDrag(vertical); event.changes.forEach { it.consume() } }
+                    }
+                } while (event.changes.any { it.pressed })
+                if (closing) { if (abs(vertical) > 260) onDismiss(); onDrag(0f) }
+            }
+        }) {
+        AsyncImage(
+            model = ImageRequest.Builder(context).data(m.uri).size(if (scale > 2.2f) 4096 else 2400).build(),
+            contentDescription = m.name, contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
+        )
+        val off = motionOffset
+        if (off != null && active) {
+            if (playingMotion) MotionVideo(m, off) { playingMotion = false }
+            Row(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp).clip(RoundedCornerShape(16.dp))
+                .background(Color(0x99000000)).clickable { playingMotion = !playingMotion }.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (playingMotion) Icons.Rounded.Pause else Icons.Rounded.MotionPhotosOn, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (playingMotion) "Arrêter" else "Photo animée", color = Color.White, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+/** Vidéo d'une photo animée : extraite du JPEG dans le cache, lue en boucle. */
+@Composable
+private fun MotionVideo(m: Media, offset: Long, onEnd: () -> Unit) {
+    val context = LocalContext.current
+    val file by produceState<File?>(null, m.id) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val f = File(context.cacheDir, "animee-${m.id}.mp4")
+                if (!f.exists()) context.contentResolver.openInputStream(m.uri)!!.use { s ->
+                    var skip = offset
+                    while (skip > 0) { val k = s.skip(skip); if (k <= 0) break; skip -= k }
+                    f.outputStream().use { s.copyTo(it) }
+                }
+                f
+            }.getOrNull()
+        }
+    }
+    val f = file ?: return
+    val player = remember { ExoPlayer.Builder(context).build().apply { repeatMode = Player.REPEAT_MODE_ONE; volume = 0f } }
+    DisposableEffect(f) {
+        player.setMediaItem(MediaItem.fromUri(Uri.fromFile(f))); player.prepare(); player.play()
+        onDispose { player.release() }
+    }
+    AndroidView({ PlayerView(it).apply { this.player = player; useController = false } }, Modifier.fillMaxSize().clickable { onEnd() })
+}
+
+/** Vidéo : lecteur avec commandes ; lecture quand la page est affichée, pause sinon. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun VideoPage(m: Media, active: Boolean, onChrome: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val player = remember(m.id) { ExoPlayer.Builder(context).build() }
+    DisposableEffect(m.id) {
+        player.setMediaItem(MediaItem.fromUri(m.uri)); player.prepare()
+        onDispose { player.release() }
+    }
+    LaunchedEffect(active) { player.playWhenReady = active; if (!active) player.pause() }
+    AndroidView({ PlayerView(it).apply {
+        this.player = player
+        controllerShowTimeoutMs = 2500
+        setShowNextButton(false); setShowPreviousButton(false)
+        // Les barres de Pellicule apparaissent et disparaissent avec les commandes du lecteur
+        setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> onChrome(v == android.view.View.VISIBLE) })
+    } }, Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 68.dp)) // barre de lecture au-dessus de nos actions
+}
+
+/** Détails : date, nom, emplacement, taille, définition, appareil, réglages, lieu. */
+@Composable
+private fun InfoSheet(vm: MainViewModel, m: Media) {
+    val context = LocalContext.current
+    val details by produceState<app.pellicule.data.Details?>(null, m.id) { value = MediaOps.details(context, m) }
+    val city by produceState<String?>(null, details) {
+        val d = details
+        value = if (d?.lat != null && d.lon != null) withContext(Dispatchers.Default) {
+            vm.app.geocoder.nearest(d.lat, d.lon, maxKm = 80.0)?.let { "${it.name}, ${Geocoder.countryName(it.country)}" }
+        } else null
+    }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
+        @Composable fun line(k: String, v: String?) {
+            if (v.isNullOrBlank()) return
+            Column(Modifier.padding(vertical = 7.dp)) {
+                Text(k, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                Text(v, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Text(SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", Locale.FRENCH).format(Date(m.date)).replaceFirstChar { it.uppercase() },
+            fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
+        line("Nom", m.name)
+        line("Album", m.relativePath.trimEnd('/').ifBlank { m.bucket })
+        val mp = if (m.width > 0 && m.height > 0) " · %.1f Mpx".format(Locale.FRENCH, m.width * m.height / 1_000_000.0) else ""
+        line("Taille", app.pellicule.data.formatBytes(m.size) + (if (m.width > 0) " · ${m.width} × ${m.height}" else "") + if (!m.isVideo) mp else "")
+        if (m.isVideo) line("Durée", formatDuration(m.duration))
+        val d = details
+        line("Appareil", d?.camera)
+        line("Objectif", d?.lens)
+        line("Réglages", listOfNotNull(d?.aperture, d?.exposure, d?.iso, d?.focal).joinToString(" · ").ifBlank { null })
+        if (d?.lat != null && d.lon != null) line("Lieu", (city ?: "") + "\n%.5f, %.5f".format(Locale.ROOT, d.lat, d.lon))
+        else if (!m.isVideo && d != null) line("Lieu", "Aucune position enregistrée dans cette photo")
+        Spacer(Modifier.height(8.dp))
+    }
+}
