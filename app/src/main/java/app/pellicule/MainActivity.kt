@@ -123,7 +123,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handle(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW) intent.data?.let { vm.openExternal(it) }
+        if (intent?.action == Intent.ACTION_VIEW) intent.data?.let { vm.openExternal(it, intent.type) }
     }
 
     override fun onResume() {

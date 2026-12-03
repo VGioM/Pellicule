@@ -178,6 +178,38 @@ object MediaOps {
         md.digest().joinToString("") { "%02x".format(it) }
     }.getOrNull()
 
+    /**
+     * Fichier ouvert depuis une autre appli : le même dans la galerie, s'il y est. Lien de la galerie,
+     * chemin du fichier (lien d'un explorateur de fichiers), ou à défaut même nom et même taille.
+     */
+    fun findInGallery(context: Context, uri: Uri, all: List<Media>): Media? {
+        all.firstOrNull { it.uri == uri }?.let { return it }
+        if (uri.authority == MediaStore.AUTHORITY) {
+            val id = runCatching { android.content.ContentUris.parseId(uri) }.getOrNull()
+            all.firstOrNull { it.id == id }?.let { return it }
+        }
+        // Un lien de fichier contient souvent le chemin réel (« …/storage/emulated/0/DCIM/… »)
+        val p = Uri.decode(uri.path.orEmpty())
+        if (p.isNotBlank()) all.firstOrNull { it.path.isNotBlank() && p.endsWith(it.path) }?.let { return it }
+        val (name, size) = nameAndSize(context, uri) ?: return null
+        return all.filter { it.name == name && it.size == size }.singleOrNull()
+    }
+
+    private fun nameAndSize(context: Context, uri: Uri): Pair<String, Long>? = runCatching {
+        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) to c.getLong(1) else null
+        }
+    }.getOrNull()
+
+    /** Un fichier hors de la galerie, affiché seul (identifiant négatif : pas d'action sur la galerie). */
+    fun external(context: Context, uri: Uri, type: String?): Media? {
+        val mime = type?.takeIf { it.startsWith("image/") || it.startsWith("video/") } ?: context.contentResolver.getType(uri) ?: return null
+        if (!mime.startsWith("image/") && !mime.startsWith("video/")) return null
+        val (name, size) = nameAndSize(context, uri) ?: ((uri.lastPathSegment ?: "Fichier") to 0L)
+        val now = System.currentTimeMillis()
+        return Media(-1L - (uri.hashCode().toLong() and 0xFFFFFFL), uri, name, mime, mime.startsWith("video/"), now, now, size, 0, 0, 0, -1, "", "", "", false)
+    }
+
     /** Position GPS seule (pour l'analyse des lieux). */
     fun latLong(context: Context, m: Media): DoubleArray? = runCatching {
         if (m.isVideo) return null

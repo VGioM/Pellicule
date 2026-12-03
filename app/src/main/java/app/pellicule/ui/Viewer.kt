@@ -145,9 +145,11 @@ fun ViewerScreen(vm: MainViewModel, items0: List<Media>, start: Int, onMove: (Li
     val current = items.getOrNull(pager.currentPage) ?: items.last()
     // Favori à jour (après le changement, l'index d'Android est relu)
     val live = all?.firstOrNull { it.id == current.id } ?: current
+    /** Fichier venu d'une autre appli, hors de la galerie : pas de favori, corbeille ni album. */
+    val inGallery = live.id >= 0
 
     DisposableEffect(Unit) { vm.immersive = true; onDispose { vm.immersive = false } }
-    BackHandler { vm.back() }
+    BackHandler { if (!vm.back()) (context as? android.app.Activity)?.moveTaskToBack(true) }
     LaunchedEffect(slideshow, pager.currentPage) {
         if (!slideshow) return@LaunchedEffect
         chrome = false
@@ -174,18 +176,25 @@ fun ViewerScreen(vm: MainViewModel, items0: List<Media>, start: Int, onMove: (Li
                 Row(Modifier.fillMaxWidth().background(Color(0x88000000)).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Retour", tint = Color.White) }
                     Column(Modifier.weight(1f)) {
-                        Text(SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRENCH).format(Date(live.date)).replaceFirstChar { it.uppercase() },
-                            color = Color.White, fontSize = 16.sp, maxLines = 1)
-                        Text(SimpleDateFormat("HH:mm", Locale.FRENCH).format(Date(live.date)) + " · " + live.bucket, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, maxLines = 1)
+                        if (inGallery) {
+                            Text(SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRENCH).format(Date(live.date)).replaceFirstChar { it.uppercase() },
+                                color = Color.White, fontSize = 16.sp, maxLines = 1)
+                            Text(SimpleDateFormat("HH:mm", Locale.FRENCH).format(Date(live.date)) + " · " + live.bucket, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, maxLines = 1)
+                        } else {
+                            Text(live.name, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text("Hors de la galerie", color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, maxLines = 1)
+                        }
                     }
                     IconButton(onClick = { info = true }) { Icon(Icons.Rounded.Info, "Infos", tint = Color.White) }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Plus", tint = Color.White) }
                         DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem({ Text("Diaporama") }, { menu = false; slideshow = true })
-                            DropdownMenuItem({ Text("Déplacer vers un album") }, { menu = false; onMove(listOf(live), true) })
-                            DropdownMenuItem({ Text("Copier vers un album") }, { menu = false; onMove(listOf(live), false) })
-                            DropdownMenuItem({ Text("Dossier verrouillé") }, { menu = false; onLock(listOf(live)) })
+                            if (inGallery) {
+                                DropdownMenuItem({ Text("Diaporama") }, { menu = false; slideshow = true })
+                                DropdownMenuItem({ Text("Déplacer vers un album") }, { menu = false; onMove(listOf(live), true) })
+                                DropdownMenuItem({ Text("Copier vers un album") }, { menu = false; onMove(listOf(live), false) })
+                                DropdownMenuItem({ Text("Dossier verrouillé") }, { menu = false; onLock(listOf(live)) })
+                            }
                             if (!live.isVideo) DropdownMenuItem({ Text("Utiliser comme (fond d'écran, contact…)") }, { menu = false; useAs(context, live) })
                             DropdownMenuItem({ Text("Ouvrir avec…") }, { menu = false; openWith(context, live) })
                         }
@@ -197,10 +206,10 @@ fun ViewerScreen(vm: MainViewModel, items0: List<Media>, start: Int, onMove: (Li
                     ViewerAction(Icons.Rounded.Share, "Partager") { share(context, listOf(live)) }
                     if (!live.isVideo) ViewerAction(Icons.Rounded.Edit, "Modifier") { vm.push(Screen.Editor(live)) }
                     else ViewerAction(Icons.Rounded.ContentCut, "Couper") { vm.push(Screen.Trim(live)) }
-                    ViewerAction(if (live.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favori", tint = if (live.favorite) Color(0xFFFF5C6C) else Color.White) {
+                    if (inGallery) ViewerAction(if (live.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favori", tint = if (live.favorite) Color(0xFFFF5C6C) else Color.White) {
                         vm.ask(MediaOps.favoriteRequest(context, listOf(live.uri), !live.favorite)) { }
                     }
-                    ViewerAction(Icons.Rounded.Delete, "Supprimer") {
+                    if (inGallery) ViewerAction(Icons.Rounded.Delete, "Supprimer") {
                         vm.ask(MediaOps.trashRequest(context, listOf(live.uri))) { ok ->
                             if (ok) { vm.say("Mis à la corbeille", "Annuler") { vm.restore(listOf(live)) }; removeCurrent() }
                         }

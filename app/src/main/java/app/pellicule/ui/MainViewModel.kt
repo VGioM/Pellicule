@@ -92,8 +92,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun gridState(s: Screen): LazyGridState = gridStates.getOrPut(s) { LazyGridState() }
     private fun forgetClosedScreens() { gridStates.keys.retainAll(stack.toSet() + Screen.Photos + Screen.Search + Screen.Albums + RESULTS) }
 
+    /** Photo ouverte depuis une autre appli : « Retour » ramène à cette appli, pas à la chronologie. */
+    private var openedFromOutside = false
+
     fun back(): Boolean {
         if (_selection.value.isNotEmpty()) { clearSelection(); return true }
+        if (openedFromOutside && stack.size == 2 && current is Screen.Viewer) {
+            openedFromOutside = false
+            stack.removeAt(stack.lastIndex); forgetClosedScreens()
+            return false
+        }
         if (stack.size > 1) { stack.removeAt(stack.lastIndex); forgetClosedScreens(); return true }
         if (_tab.value != Tab.PHOTOS) { selectTab(Tab.PHOTOS); return true }
         return false
@@ -101,6 +109,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTab(t: Tab) {
         clearSelection()
+        openedFromOutside = false
         _tab.value = t
         stack.clear()
         stack.add(when (t) { Tab.PHOTOS -> Screen.Photos; Tab.SEARCH -> Screen.Search; Tab.ALBUMS -> Screen.Albums })
@@ -313,12 +322,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun installUpdate(r: app.pellicule.update.Updater.Release) { app.scope.launch { app.updater.downloadAndInstall(r) } }
 
     /** Photo ouverte depuis une autre appli (« Ouvrir avec Pellicule »). */
-    fun openExternal(uri: Uri) {
+    fun openExternal(uri: Uri, type: String? = null) {
         viewModelScope.launch {
             val all = repo.all.value ?: repo.query(trashed = false)
-            val id = runCatching { android.content.ContentUris.parseId(uri) }.getOrNull()
-            val m = all.firstOrNull { it.id == id || it.uri == uri }
-            if (m != null) { selectTab(Tab.PHOTOS); open(all, m) } else say("Photo introuvable dans la galerie")
+            val m = withContext(Dispatchers.IO) { MediaOps.findInGallery(app, uri, all) }
+            if (m != null) { selectTab(Tab.PHOTOS); open(all, m); openedFromOutside = true; return@launch }
+            // Pas dans la galerie (pièce jointe, fichier d'une autre appli…) : on l'affiche seul
+            val alone = withContext(Dispatchers.IO) { MediaOps.external(app, uri, type) }
+            if (alone != null) { selectTab(Tab.PHOTOS); push(Screen.Viewer(listOf(alone), 0)); openedFromOutside = true } else say("Impossible d'ouvrir ce fichier")
         }
     }
 
