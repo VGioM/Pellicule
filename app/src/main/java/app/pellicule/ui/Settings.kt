@@ -139,7 +139,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
                 Text("Pellicule ne contient ni publicité ni pistage. Tes photos ne quittent jamais le téléphone : l'analyse (contenu, visages, " +
                     "lieux) se fait entièrement dessus. Internet ne sert qu'à vérifier et télécharger les mises à jour de Pellicule (sur GitHub).\n\n" +
-                    "Modèles et données : MobileCLIP (Apple), YuNet (MIT) et SFace (Apache 2.0) d'OpenCV, villes GeoNames (CC BY 4.0).",
+                    "Modèles et données : MobileCLIP (Apple), YuNet (MIT) et SFace (Apache 2.0) d'OpenCV, villes GeoNames (CC BY 4.0), fond de carte Natural Earth (domaine public).",
                     fontSize = 13.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
             }
         }

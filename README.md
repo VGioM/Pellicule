@@ -37,7 +37,7 @@ Pensée pour GrapheneOS (et tout Android 11+), en remplacement de Google Photos 
 |---|---|
 | 🔎 **Recherche par le contenu** | Écris ce que tu cherches, en français : « plage », « chat », « coucher de soleil », « homme en costume », « parapluie »… |
 | 🙂 **Personnes** | Les visages sont regroupés automatiquement ; donne-leur un nom, puis cherche-les par ce nom. Même nom sur deux groupes : ils sont réunis. |
-| 📍 **Lieux** | Les photos rangées par ville (d'après leur position GPS, avec une base de 65 000 villes incluse dans l'appli : aucune requête en ligne). |
+| 📍 **Lieux et carte** | Les photos rangées par ville, et **sur une carte du monde** (zoom, photos regroupées par endroit). Base de 65 000 villes et fond de carte inclus dans l'appli : aucune requête en ligne. |
 | 🐾 **Choses** | Catégories automatiques : animaux, chiens, chats, nourriture, plages, montagnes, neige, documents, peintures… |
 | 📅 **Dates** | « juillet 2026 », « 2025 », un nom de dossier ou de fichier. |
 
@@ -94,6 +94,7 @@ JDK 21, Android SDK 37. Publication : `scripts/release.sh <version> "notes"` (AP
 Modèles et données inclus, avec leurs licences dans [`licenses/`](licenses) :
 - [MobileCLIP](https://github.com/apple/ml-mobileclip) S0 (Apple) : recherche par le contenu ;
 - [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT) et [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (Apache 2.0), d'OpenCV Zoo : visages ;
-- villes de [GeoNames](https://www.geonames.org/) (CC BY 4.0).
+- villes de [GeoNames](https://www.geonames.org/) (CC BY 4.0) ;
+- fond de carte [Natural Earth](https://www.naturalearthdata.com/) (domaine public).
 
 Bibliothèques : ONNX Runtime, Media3 (ExoPlayer), Coil, OkHttp, AndroidX.

@@ -14,6 +14,9 @@ import app.pellicule.data.straightenScale
 import app.pellicule.data.Geocoder
 import app.pellicule.data.MotionPhoto
 import app.pellicule.data.Timeline
+import app.pellicule.data.MapClusters
+import app.pellicule.data.Mercator
+import app.pellicule.data.WorldMap
 import app.pellicule.data.UserAlbums
 import app.pellicule.vault.VaultCorruptException
 import app.pellicule.vault.VaultCrypto
@@ -303,5 +306,19 @@ class PureTest {
         f.writeText("{pas du json")
         assertEquals(0, UserAlbums(f).all.value.size)
         f.delete()
+    }
+
+    @Test fun worldMapAndProjection() {
+        val w = WorldMap.load(File("src/main/assets/world.dat").inputStream())
+        assertTrue(w.land.size > 1000 && w.lakes.isNotEmpty() && w.borders.isNotEmpty())
+        // Toutes les coordonnées sont des longitudes et latitudes valides
+        assertTrue(w.land.all { r -> r.size % 2 == 0 && (r.indices step 2).all { r[it] in -180f..180f && r[it + 1] in -90f..90f } })
+        assertEquals(0.5, Mercator.x(0.0), 1e-9); assertEquals(0.5, Mercator.y(0.0), 1e-9)
+        assertEquals(0.0, Mercator.x(-180.0), 1e-9); assertEquals(1.0, Mercator.x(180.0), 1e-9)
+        assertTrue(Mercator.y(48.85) < 0.5 && Mercator.y(-33.9) > 0.5)   // Paris au nord, Le Cap au sud
+        assertEquals(0.0, Mercator.y(89.0), 1e-6)                          // plafonné près des pôles
+        val c = MapClusters.cluster(listOf(Triple(1L, 10f, 10f), Triple(2L, 20f, 30f), Triple(3L, 200f, 10f)), cell = 64f)
+        assertEquals(listOf(listOf(1L, 2L), listOf(3L)), c.map { it.ids })
+        assertEquals(15f, c[0].x, 1e-4f)
     }
 }

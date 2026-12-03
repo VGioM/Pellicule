@@ -75,6 +75,7 @@ import app.pellicule.ui.CollectionKind
 import app.pellicule.ui.EditorScreen
 import app.pellicule.ui.LockedScreen
 import app.pellicule.ui.MainViewModel
+import app.pellicule.ui.MapScreen
 import app.pellicule.ui.MyAlbumScreen
 import app.pellicule.ui.PelliculeTheme
 import app.pellicule.ui.PeopleScreen
@@ -236,6 +237,21 @@ private fun Root(vm: MainViewModel, access: Access, onAccessChanged: () -> Unit)
                         is Screen.Editor -> key(current) { EditorScreen(vm, current.media) }
                         is Screen.Trim -> key(current) { TrimScreen(vm, current.media) }
                         is Screen.MyAlbum -> key(current) { MyAlbumScreen(vm, current.id, onMove, onLock) }
+                        Screen.Map -> MapScreen(vm)
+                        is Screen.MapPhotos -> {
+                            val set = current.ids.toSet()
+                            val items = all?.filter { it.id in set }
+                            // Titre : les lieux de ces photos (le groupe peut en réunir plusieurs, selon le zoom)
+                            val places by vm.places.collectAsState()
+                            val cities = places.filter { (_, list) -> list.any { it.id in set } }.map { it.first }
+                            val title = when (cities.size) {
+                                0 -> "Sur la carte"
+                                1 -> cities[0]
+                                2 -> "${cities[0]} et ${cities[1]}"
+                                else -> "${cities[0]}, ${cities[1]} et ${cities.size - 2} autre${if (cities.size > 3) "s" else ""} lieu${if (cities.size > 3) "x" else ""}"
+                            }
+                            SetScreen(vm, title, items, onMove, onLock)
+                        }
                         Screen.Clean -> CleanScreen(vm)
                         is Screen.CleanList -> CleanListScreen(vm, current.kind)
                     }

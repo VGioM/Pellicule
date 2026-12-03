@@ -48,6 +48,9 @@ sealed interface Screen {
     data class Trim(val media: Media) : Screen
     data object Clean : Screen
     data class CleanList(val kind: CleanKind) : Screen
+    data object Map : Screen
+    /** Photos d'un endroit de la carte. */
+    data class MapPhotos(val ids: List<Long>) : Screen
     /** Un album à soi (liste de photos). */
     data class MyAlbum(val id: String) : Screen
 }

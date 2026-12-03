@@ -162,6 +162,15 @@ class Indexer(private val context: Context, private val models: Models, private 
         return v
     }
 
+    /** Position de chaque photo localisée (identifiant → latitude, longitude). */
+    fun locations(): Map<Long, Pair<Double, Double>> {
+        val out = HashMap<Long, Pair<Double, Double>>()
+        db.readableDatabase.rawQuery("SELECT id, lat, lon FROM media WHERE lat IS NOT NULL AND lon IS NOT NULL", null).use { c ->
+            while (c.moveToNext()) out[c.getLong(0)] = c.getDouble(1) to c.getDouble(2)
+        }
+        return out
+    }
+
     /** Netteté de chaque photo mesurée (identifiant → score). */
     fun sharpnessAll(): Map<Long, Float> {
         val out = HashMap<Long, Float>()

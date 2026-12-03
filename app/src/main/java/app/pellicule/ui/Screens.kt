@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.PhotoAlbum
@@ -310,7 +311,10 @@ fun AlbumsScreen(vm: MainViewModel) {
         }
         if (places.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
-                SectionTitle("Lieux")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle("Lieux", Modifier.weight(1f))
+                    TextButton(onClick = { vm.push(Screen.Map) }) { Icon(Icons.Rounded.Map, null); Spacer(Modifier.width(4.dp)); Text("Carte") }
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(places.take(30), key = { it.first }) { (city, list) ->
                         Column(Modifier.width(120.dp).clickable { vm.push(Screen.Place(city)) }) {
