@@ -14,6 +14,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
+import kotlin.math.roundToInt
 
 /**
  * Les modèles d'IA, exécutés sur le téléphone (ONNX Runtime, processeur) :
@@ -97,53 +98,75 @@ class Models(private val context: Context) {
         }
     }
 
-    // ---------------------------------------------------------------- Gomme magique
+    // ---------------------------------------------------------------- Lecture du texte (PaddleOCR)
 
-    /**
-     * Le modèle de la gomme (208 Mo) n'est chargé que pendant la retouche, sans réserve de mémoire
-     * gardée entre deux effacements, et libéré en quittant l'éditeur ([releaseInpaint]).
-     */
-    private var inpaintSession: OrtSession? = null
-    private val inpaintOpts = OrtSession.SessionOptions().apply {
+    /** Modèles de lecture : chargés à la première photo avec du texte, sans réserve de mémoire gardée. */
+    private val ocrOpts = OrtSession.SessionOptions().apply {
         setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         setCPUArenaAllocator(false)
         setMemoryPatternOptimization(false)
     }
+    private val ocrDet by lazy { session("ocr_det.onnx", ocrOpts) }
+    private val ocrRec by lazy { session("ocr_rec.onnx", ocrOpts) }
+    private val ocrDict by lazy { context.assets.open("models/ocr_dict.txt").bufferedReader().readLines() }
 
+    /** Texte d'une image (lignes dans l'ordre de lecture), lignes peu sûres écartées. */
     @Synchronized
-    private fun inpaintModel(): OrtSession = inpaintSession ?: session("inpaint.onnx", inpaintOpts).also { inpaintSession = it }
-
-    @Synchronized
-    fun releaseInpaint() { inpaintSession?.close(); inpaintSession = null }
-
-    /**
-     * LaMa : [px] l'image 512 × 512 (ARGB), [mask] ce qu'il faut effacer. Renvoie l'image refaite (ARGB).
-     * Le modèle attend l'image en 0-1 avec la zone à effacer mise à zéro, et rend des valeurs 0-255.
-     */
-    @Synchronized
-    fun inpaint(px: IntArray, mask: BooleanArray): IntArray {
-        val n = app.pellicule.data.Inpaint.SIZE
-        val plane = n * n
-        val img = floats(3 * plane); val msk = floats(plane)
+    fun readText(src: Bitmap): String {
+        val limit = 960
+        val s = minOf(1f, limit.toFloat() / maxOf(src.width, src.height))
+        val nw = maxOf(32, (src.width * s / 32).roundToInt() * 32); val nh = maxOf(32, (src.height * s / 32).roundToInt() * 32)
+        val small = Bitmap.createScaledBitmap(src, nw, nh, true)
+        val px = IntArray(nw * nh).also { small.getPixels(it, 0, nw, 0, 0, nw, nh) }
+        if (small !== src) small.recycle()
+        val plane = nw * nh
+        val buf = floats(3 * plane)
+        // Détecteur : BGR, normalisé (moyennes et écarts d'ImageNet)
+        val mean = floatArrayOf(0.485f, 0.456f, 0.406f); val std = floatArrayOf(0.229f, 0.224f, 0.225f)
         for (i in 0 until plane) {
-            val keep = if (mask[i]) 0f else 1f
             val p = px[i]
-            img.put(i, ((p shr 16) and 0xFF) / 255f * keep)
-            img.put(plane + i, ((p shr 8) and 0xFF) / 255f * keep)
-            img.put(2 * plane + i, (p and 0xFF) / 255f * keep)
-            msk.put(i, 1f - keep)
+            buf.put(i, ((p and 0xFF) / 255f - mean[0]) / std[0])
+            buf.put(plane + i, (((p shr 8) and 0xFF) / 255f - mean[1]) / std[1])
+            buf.put(2 * plane + i, (((p shr 16) and 0xFF) / 255f - mean[2]) / std[2])
         }
-        val shape = longArrayOf(1, 3, n.toLong(), n.toLong())
-        OnnxTensor.createTensor(env, img, shape).use { ti ->
-            OnnxTensor.createTensor(env, msk, longArrayOf(1, 1, n.toLong(), n.toLong())).use { tm ->
-                inpaintModel().run(mapOf("image" to ti, "mask" to tm)).use { r ->
-                    val out = (r[0] as OnnxTensor).floatBuffer
-                    return IntArray(plane) { i ->
-                        fun c(k: Int) = out.get(k * plane + i).toInt().coerceIn(0, 255)
-                        (0xFF shl 24) or (c(0) shl 16) or (c(1) shl 8) or c(2)
-                    }
-                }
+        val prob = OnnxTensor.createTensor(env, buf, longArrayOf(1, 3, nh.toLong(), nw.toLong())).use { t ->
+            ocrDet.run(mapOf("x" to t)).use { r -> val fb = (r[0] as OnnxTensor).floatBuffer; FloatArray(fb.remaining()).also { fb.get(it) } }
+        }
+        val boxes = app.pellicule.data.Ocr.boxes(prob, nw, nh, src.width.toFloat() / nw, src.height.toFloat() / nh, src.width, src.height)
+        val lines = ArrayList<String>()
+        for (b in boxes.take(80)) {
+            val bw = (b.right - b.left).roundToInt(); val bh = (b.bottom - b.top).roundToInt()
+            if (bw < 4 || bh < 4) continue
+            val crop = Bitmap.createBitmap(src, b.left.roundToInt(), b.top.roundToInt(), bw.coerceAtMost(src.width - b.left.roundToInt()), bh.coerceAtMost(src.height - b.top.roundToInt()))
+            val (text, conf) = readLine(crop)
+            if (crop !== src) crop.recycle()
+            if (text.isNotBlank() && conf >= 0.6f) lines += text
+        }
+        return lines.joinToString("\n")
+    }
+
+    private fun readLine(crop: Bitmap): Pair<String, Float> {
+        val h = 48; val w = (h * crop.width.toFloat() / crop.height).roundToInt().coerceIn(16, 3200)
+        val line = Bitmap.createScaledBitmap(crop, w, h, true)
+        val px = IntArray(w * h).also { line.getPixels(it, 0, w, 0, 0, w, h) }
+        if (line !== crop) line.recycle()
+        val plane = w * h
+        val buf = floats(3 * plane)
+        // Lecteur : BGR, entre -1 et 1
+        for (i in 0 until plane) {
+            val p = px[i]
+            buf.put(i, (p and 0xFF) / 127.5f - 1f)
+            buf.put(plane + i, ((p shr 8) and 0xFF) / 127.5f - 1f)
+            buf.put(2 * plane + i, ((p shr 16) and 0xFF) / 127.5f - 1f)
+        }
+        return OnnxTensor.createTensor(env, buf, longArrayOf(1, 3, h.toLong(), w.toLong())).use { t ->
+            ocrRec.run(mapOf("x" to t)).use { r ->
+                val out = r[0] as OnnxTensor
+                val shape = out.info.shape
+                val fb = out.floatBuffer
+                val probs = FloatArray(fb.remaining()).also { fb.get(it) }
+                app.pellicule.data.Ocr.decode(probs, shape[1].toInt(), shape[2].toInt(), ocrDict)
             }
         }
     }

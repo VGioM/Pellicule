@@ -54,6 +54,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -420,6 +421,21 @@ private fun InfoSheet(vm: MainViewModel, m: Media) {
         line("Réglages", listOfNotNull(d?.aperture, d?.exposure, d?.iso, d?.focal).joinToString(" · ").ifBlank { null })
         if (d?.lat != null && d.lon != null) line("Lieu", (city ?: "") + "\n%.5f, %.5f".format(Locale.ROOT, d.lat, d.lon))
         else if (!m.isVideo && d != null) line("Lieu", "Aucune position enregistrée dans cette photo")
+        // Texte lu dans la photo, à copier
+        val text by produceState<String?>(null, m.id) { value = withContext(Dispatchers.IO) { if (m.id < 0) null else runCatching { vm.app.indexer.textOf(m.id) }.getOrNull() } }
+        text?.takeIf { it.isNotBlank() }?.let { t ->
+            val clipboard = LocalContext.current.getSystemService(android.content.ClipboardManager::class.java)
+            Column(Modifier.padding(vertical = 7.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Texte dans la photo", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Texte de la photo", t))
+                        vm.say("Texte copié")
+                    }) { Text("Copier") }
+                }
+                androidx.compose.foundation.text.selection.SelectionContainer { Text(t, fontSize = 15.sp) }
+            }
+        }
         Spacer(Modifier.height(8.dp))
     }
 }

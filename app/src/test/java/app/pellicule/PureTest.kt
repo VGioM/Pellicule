@@ -14,7 +14,7 @@ import app.pellicule.data.straightenScale
 import app.pellicule.data.Geocoder
 import app.pellicule.data.MotionPhoto
 import app.pellicule.data.Timeline
-import app.pellicule.data.Inpaint
+import app.pellicule.data.Ocr
 import app.pellicule.data.MapClusters
 import app.pellicule.data.Mercator
 import app.pellicule.data.WorldMap
@@ -323,25 +323,24 @@ class PureTest {
         assertEquals(15f, c[0].x, 1e-4f)
     }
 
-    @Test fun inpaintHelpers() {
-        // Petit tracé au milieu d'une grande photo : zone carrée de 512, centrée, qui le contient
-        val r = Inpaint.region(1900, 1400, 2000, 1500, 4000, 3000)
-        assertEquals(512, r[2] - r[0]); assertEquals(512, r[3] - r[1])
-        assertTrue(r[0] <= 1900 && r[2] >= 2000 && r[1] <= 1400 && r[3] >= 1500)
-        // Tracé au bord : la zone reste dans l'image
-        val e = Inpaint.region(0, 0, 50, 50, 4000, 3000)
-        assertEquals(0, e[0]); assertEquals(0, e[1]); assertEquals(512, e[2]); assertEquals(512, e[3])
-        // Grand tracé (2000 px de large) : deux fois sa taille dépasse l'image, donc toute l'image
-        assertArrayEquals(intArrayOf(0, 0, 4000, 3000), Inpaint.region(500, 500, 2500, 1500, 4000, 3000))
-        // Petite image : toute l'image
-        assertArrayEquals(intArrayOf(0, 0, 300, 200), Inpaint.region(100, 50, 120, 70, 300, 200))
-        // Élargissement : un point devient un carré de 2r+1
-        val m = BooleanArray(25); m[12] = true
-        val d = Inpaint.dilate(m, 5, 5, 1)
-        assertEquals(9, d.count { it }); assertTrue(d[6] && d[18] && !d[0])
-        // Flou : la somme est conservée loin des bords, valeurs entre 0 et 1
-        val a = FloatArray(100) { if (it == 55) 1f else 0f }
-        val b = Inpaint.blur(a, 10, 10, 1)
-        assertEquals(1f / 9f, b[55], 1e-5f); assertEquals(1f, b.sum(), 1e-4f)
+    @Test fun ocrBoxesAndDecoding() {
+        // Carte 40 × 20 : deux mots sur une ligne, un bruit isolé
+        val w = 40; val h = 20
+        val p = FloatArray(w * h)
+        for (y in 8..11) { for (x in 2..12) p[y * w + x] = 0.9f; for (x in 20..35) p[y * w + x] = 0.8f }
+        p[2 * w + 38] = 0.95f
+        val b = Ocr.boxes(p, w, h, sx = 2f, sy = 2f, imgW = 80, imgH = 40)
+        assertEquals(2, b.size)
+        assertTrue(b[0].left < b[1].left)                 // ordre de lecture
+        assertTrue(b[0].left < 4f && b[0].right > 26f)     // élargie et ramenée à l'image (×2)
+        assertTrue(b.all { it.left >= 0f && it.right <= 80f && it.bottom <= 40f })
+        // CTC : « c a a _ f é » → « café » ; la dernière classe = espace
+        val dict = listOf("a", "c", "f", "é")
+        val classes = dict.size + 2
+        val seq = intArrayOf(2, 1, 1, 0, 3, 4, 5, 3)
+        val probs = FloatArray(seq.size * classes).also { a -> seq.forEachIndexed { t, c -> a[t * classes + c] = 0.9f } }
+        val (text, conf) = Ocr.decode(probs, seq.size, classes, dict)
+        assertEquals("café f", text)
+        assertEquals(0.9f, conf, 1e-5f)
     }
 }

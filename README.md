@@ -39,13 +39,13 @@ Pensée pour GrapheneOS (et tout Android 11+), en remplacement de Google Photos 
 | 🙂 **Personnes** | Les visages sont regroupés automatiquement ; donne-leur un nom, puis cherche-les par ce nom. Même nom sur deux groupes : ils sont réunis. |
 | 📍 **Lieux et carte** | Les photos rangées par ville, et **sur une carte du monde** (zoom, photos regroupées par endroit). Base de 65 000 villes et fond de carte inclus dans l'appli : aucune requête en ligne. |
 | 🐾 **Choses** | Catégories automatiques : animaux, chiens, chats, nourriture, plages, montagnes, neige, documents, peintures… |
+| 🔤 **Texte dans les photos** | Le texte des documents, captures d'écran, tickets et panneaux est lu sur le téléphone : cherche un mot qui y figure, ou copie le texte depuis les infos de la photo. |
 | 📅 **Dates** | « juillet 2026 », « 2025 », un nom de dossier ou de fichier. |
 
 ### Ranger
 | | |
 |---|---|
 | ✋ **Sélection** | Appui long, puis glisser pour en prendre une série ; ou toute une journée d'un coup. Partager, favoris, supprimer, ajouter à un album, déplacer ou copier vers un dossier. |
-| 🪄 **Gomme magique** | Passe le doigt sur une personne, un objet, un fil… : il disparaît et le décor est refait (modèle LaMa, sur le téléphone, sans Internet). Seule la zone effacée est recalculée : le reste de la photo garde toute sa définition. |
 | ✏️ **Retouche** | Recadrer (libre, 1:1, 4:3…), redresser (au demi-degré près, sans coin vide), pivoter, retourner, luminosité, contraste, saturation, chaleur, 7 filtres. Enregistre une copie : l'original reste intact. |
 | 🧹 **Nettoyer** | Libère de la place : photos semblables (rafales, doubles prises : la plus nette est gardée), copies exactes, photos floues, grosses vidéos, anciennes captures d'écran. Tu revois tout avant ; rien ne part sans passer par la corbeille. |
 | 🗑️ **Corbeille** | Celle d'Android : 30 jours pour changer d'avis, « Annuler » juste après. |
@@ -76,7 +76,7 @@ Pensée pour GrapheneOS (et tout Android 11+), en remplacement de Google Photos 
 
 Télécharge `Pellicule-x.y.z.apk` dans la [dernière version](../../releases/latest) et ouvre-le sur le téléphone (processeur 64 bits ARM, comme tous les téléphones récents). Ensuite, Pellicule se met à jour toute seule (Réglages › Mises à jour de Pellicule).
 
-L'APK pèse environ 290 Mo : ce sont surtout les modèles d'IA (gomme magique, recherche, visages), pour que rien ne passe par Internet.
+L'APK pèse environ 190 Mo : ce sont surtout les modèles d'IA (recherche, lecture du texte, visages), pour que rien ne passe par Internet.
 
 ## 🛠️ Compiler
 
@@ -94,7 +94,7 @@ JDK 21, Android SDK 37. Publication : `scripts/release.sh <version> "notes"` (AP
 
 Modèles et données inclus, avec leurs licences dans [`licenses/`](licenses) :
 - [MobileCLIP](https://github.com/apple/ml-mobileclip) S0 (Apple) : recherche par le contenu ;
-- [LaMa](https://github.com/advimman/lama) (Apache 2.0, version ONNX de Carve) : gomme magique ;
+- [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) PP-OCRv5 (Apache 2.0) : lecture du texte ;
 - [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT) et [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (Apache 2.0), d'OpenCV Zoo : visages ;
 - villes de [GeoNames](https://www.geonames.org/) (CC BY 4.0) ;
 - fond de carte [Natural Earth](https://www.naturalearthdata.com/) (domaine public).

@@ -1,8 +1,5 @@
 package app.pellicule.ui
 
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
@@ -12,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,7 +65,6 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
@@ -147,15 +144,6 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var preview by remember { mutableStateOf<Bitmap?>(null) }
-    /** Aperçu de la photo d'origine (pour tout réinitialiser après des effacements). */
-    var original by remember { mutableStateOf<Bitmap?>(null) }
-    // Gomme magique : image de travail en pleine définition (≤ 4096 px), dès qu'on a effacé quelque chose
-    var base by remember { mutableStateOf<Bitmap?>(null) }
-    var previousBase by remember { mutableStateOf<Bitmap?>(null) }
-    /** Traits de pinceau, en pixels de l'aperçu. */
-    val strokes = remember { androidx.compose.runtime.mutableStateListOf<app.pellicule.ai.Eraser.Stroke>() }
-    var brush by remember { mutableFloatStateOf(0.035f) }
-    var erasing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var tab by remember { mutableIntStateOf(0) }
     var rotation by remember { mutableIntStateOf(0) }
@@ -166,19 +154,12 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
     var adjust by remember { mutableStateOf(Adjust()) }
     var saving by remember { mutableStateOf(false) }
     var askLeave by remember { mutableStateOf(false) }
-    val changed = rotation != 0 || flip || angle != 0f || crop != Rect(0f, 0f, 1f, 1f) || adjust != Adjust() || base != null
+    val changed = rotation != 0 || flip || angle != 0f || crop != Rect(0f, 0f, 1f, 1f) || adjust != Adjust()
 
-    DisposableEffect(Unit) {
-        vm.immersive = true
-        onDispose {
-            vm.immersive = false
-            // Modèle de la gomme libéré (plusieurs centaines de Mo) dès qu'on quitte l'éditeur
-            vm.app.scope.launch(Dispatchers.Default) { runCatching { vm.app.models.releaseInpaint() } }
-        }
-    }
+    DisposableEffect(Unit) { vm.immersive = true; onDispose { vm.immersive = false } }
     BackHandler { if (changed) askLeave = true else vm.back() }
     LaunchedEffect(media.id) {
-        original = withContext(Dispatchers.IO) {
+        preview = withContext(Dispatchers.IO) {
             runCatching {
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, media.uri)) { d, info, _ ->
                     val s = 1600f / maxOf(info.size.width, info.size.height)
@@ -187,7 +168,6 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
                 }
             }.onFailure { error = "Cette photo ne peut pas être modifiée" }.getOrNull()
         }
-        preview = original
     }
     // Aperçu tourné (le recadrage et les couleurs s'appliquent en direct par-dessus)
     val turned = remember(preview, rotation, flip, angle) { preview?.let { p -> turn(p, rotation, flip, angle) } }
@@ -202,45 +182,17 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
         else { val w = r / imgRatio; Rect((1 - w) / 2, 0f, (1 + w) / 2, 1f) }
     }
 
-    /** La photo en pleine définition (au plus 4096 px de côté). */
-    fun decodeFull(): Bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, media.uri)) { d, info, _ ->
-        val s = 4096f / maxOf(info.size.width, info.size.height)
-        if (s < 1f) d.setTargetSize((info.size.width * s).roundToInt(), (info.size.height * s).roundToInt())
-        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-    }
-
-    fun scaledPreview(b: Bitmap): Bitmap {
-        val s = 1600f / maxOf(b.width, b.height)
-        return if (s >= 1f) b else Bitmap.createScaledBitmap(b, (b.width * s).roundToInt(), (b.height * s).roundToInt(), true)
-    }
-
-    /** Efface ce qui est peint (traits de l'aperçu remis à l'échelle de l'image de travail). */
-    fun erase() {
-        val p = preview ?: return
-        val todo = strokes.toList()
-        erasing = true
-        scope.launch {
-            val res = withContext(Dispatchers.Default) {
-                runCatching {
-                    val b = base ?: decodeFull()
-                    val k = b.width.toFloat() / p.width
-                    b to vm.app.eraser.apply(b, todo.map { st -> st.copy(points = st.points.map { (x, y) -> x * k to y * k }, radius = st.radius * k) })
-                }
-            }
-            erasing = false
-            res.onSuccess { (old, new) -> previousBase = old; base = new; preview = scaledPreview(new); strokes.clear() }
-                .onFailure { vm.say("La gomme n'a pas pu effacer : ${it.message ?: "erreur"}") }
-        }
-    }
-
     fun save() {
         saving = true
         scope.launch {
             val result = withContext(Dispatchers.Default) {
                 runCatching {
                     // Rendu final en pleine définition (au plus 4096 px de côté)
-                    // Après la gomme : l'image effacée ; sinon la photo d'origine
-                    val full = base?.copy(Bitmap.Config.ARGB_8888, false) ?: decodeFull()
+                    val full = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, media.uri)) { d, info, _ ->
+                        val s = 4096f / maxOf(info.size.width, info.size.height)
+                        if (s < 1f) d.setTargetSize((info.size.width * s).roundToInt(), (info.size.height * s).roundToInt())
+                        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
                     val out = render(full, rotation, flip, angle, crop, adjust)
                     full.recycle()
                     MediaOps.saveEdited(context, media, out).also { out.recycle() }
@@ -256,10 +208,7 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { if (changed) askLeave = true else vm.back() }) { Icon(Icons.Rounded.Close, "Fermer", tint = Color.White) }
             Text("Modifier", color = Color.White, fontSize = 18.sp, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
-            if (changed) IconButton(onClick = {
-                rotation = 0; flip = false; angle = 0f; crop = Rect(0f, 0f, 1f, 1f); ratio = 0f; adjust = Adjust()
-                base = null; previousBase = null; strokes.clear(); preview = original
-            }) {
+            if (changed) IconButton(onClick = { rotation = 0; flip = false; angle = 0f; crop = Rect(0f, 0f, 1f, 1f); ratio = 0f; adjust = Adjust() }) {
                 Icon(Icons.AutoMirrored.Rounded.Undo, "Réinitialiser", tint = Color.White)
             }
             Button(onClick = { save() }, enabled = changed && !saving, modifier = Modifier.padding(end = 8.dp)) { Text("Enregistrer une copie") }
@@ -269,12 +218,7 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
             when {
                 error != null -> Text(error!!, color = Color.White)
                 t == null -> CircularProgressIndicator(color = Color.White)
-                tab == 3 -> preview?.let { EraseArea(it, strokes, brush) }
                 else -> CropArea(t, adjust, crop, ratio, editable = tab == 0) { crop = it }
-            }
-            if (erasing) Column(Modifier.background(Color(0xCC000000), RoundedCornerShape(16.dp)).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(color = Color.White)
-                Text("Effacement… (quelques secondes)", color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
             }
             if (saving) CircularProgressIndicator()
         }
@@ -310,22 +254,6 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
                     slider("Saturation", adjust.saturation) { adjust = adjust.copy(saturation = it) }
                     slider("Chaleur", adjust.warmth) { adjust = adjust.copy(warmth = it) }
                 }
-                3 -> Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    Text("Passe le doigt sur ce qu'il faut faire disparaître (personne, objet, fil…), puis « Effacer ».",
-                        color = Color(0xFFAAAAAA), fontSize = 12.sp)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Pinceau", color = Color.White, fontSize = 13.sp, modifier = Modifier.width(72.dp))
-                        Slider(brush, { brush = it }, valueRange = 0.01f..0.12f, modifier = Modifier.weight(1f))
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(enabled = strokes.isNotEmpty() && !erasing, onClick = { strokes.removeAt(strokes.lastIndex) }) { Text("Annuler le trait") }
-                        if (previousBase != null) TextButton(enabled = !erasing, onClick = {
-                            base = previousBase; previousBase = null; preview = base?.let { scaledPreview(it) } ?: original
-                        }) { Text("Défaire") }
-                        Spacer(Modifier.weight(1f))
-                        Button(enabled = strokes.isNotEmpty() && !erasing, onClick = { erase() }) { Text("Effacer") }
-                    }
-                }
                 else -> Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val small = remember(preview) { preview?.let { Bitmap.createScaledBitmap(it, 160, (160f * it.height / it.width).roundToInt().coerceAtLeast(1), true) } }
                     FILTERS.forEachIndexed { i, name ->
@@ -342,7 +270,7 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                listOf("Recadrer", "Réglages", "Filtres", "Gomme").forEachIndexed { i, l ->
+                listOf("Recadrer", "Réglages", "Filtres").forEachIndexed { i, l ->
                     TextButton(onClick = { tab = i }) { Text(l, color = if (tab == i) Color.White else Color(0xFF888888), fontSize = 15.sp) }
                 }
             }
@@ -441,51 +369,3 @@ private fun CropArea(bmp: Bitmap, adjust: Adjust, crop: Rect, ratio: Float, edit
 
 @Composable
 private fun rememberUpdatedRect(r: Rect) = androidx.compose.runtime.rememberUpdatedState(r)
-
-
-/** Gomme : la photo, et les traits de pinceau en rouge par-dessus (un appui = un point, glisser = un trait). */
-@Composable
-private fun EraseArea(bmp: Bitmap, strokes: androidx.compose.runtime.snapshots.SnapshotStateList<app.pellicule.ai.Eraser.Stroke>, brush: Float) {
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val s = minOf(constraints.maxWidth.toFloat() / bmp.width, constraints.maxHeight.toFloat() / bmp.height)
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        val dw = bmp.width * s; val dh = bmp.height * s
-        val image = remember(bmp) { bmp.asImageBitmap() }
-        val radius = brush * minOf(bmp.width, bmp.height)
-        var current by remember { mutableStateOf<List<Pair<Float, Float>>?>(null) }
-        Box(Modifier.size(with(density) { dw.toDp() }, with(density) { dh.toDp() })
-            // Le trait part de l'endroit où le doigt se pose (un simple appui = un point)
-            .pointerInput(bmp, radius) {
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    val pts = mutableListOf(down.position.x / s to down.position.y / s)
-                    current = pts.toList()
-                    do {
-                        val e = awaitPointerEvent()
-                        val ch = e.changes.firstOrNull { it.id == down.id } ?: break
-                        if (ch.pressed && ch.positionChanged()) {
-                            pts += ch.position.x / s to ch.position.y / s
-                            current = pts.toList()
-                            ch.consume()
-                        }
-                    } while (ch.pressed)
-                    strokes += app.pellicule.ai.Eraser.Stroke(pts.toList(), radius)
-                    current = null
-                }
-            }) {
-            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                drawImage(image, dstSize = androidx.compose.ui.unit.IntSize(dw.roundToInt(), dh.roundToInt()))
-                val paint = Color(0x99FF3B30)
-                val all = strokes + listOfNotNull(current?.let { app.pellicule.ai.Eraser.Stroke(it, radius) })
-                for (st in all) {
-                    if (st.points.size == 1) drawCircle(paint, st.radius * s, androidx.compose.ui.geometry.Offset(st.points[0].first * s, st.points[0].second * s))
-                    else drawPath(androidx.compose.ui.graphics.Path().apply {
-                        moveTo(st.points[0].first * s, st.points[0].second * s)
-                        st.points.drop(1).forEach { (x, y) -> lineTo(x * s, y * s) }
-                    }, paint, style = androidx.compose.ui.graphics.drawscope.Stroke(width = st.radius * 2 * s,
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-                }
-            }
-        }
-    }
-}

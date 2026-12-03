@@ -44,6 +44,7 @@ class Search(private val models: Models, private val indexer: Indexer) {
         if (q.length < 2) return Result(emptyList(), 0, 0)
         val byId = all.associateBy { it.id }
         val places = indexer.places()
+        val texts = indexer.texts()
         // Métadonnées
         val meta = LinkedHashSet<Long>()
         val (year, month) = dateOf(q)
@@ -57,6 +58,8 @@ class Search(private val models: Models, private val indexer: Indexer) {
                     (year == null || c.get(Calendar.YEAR) == year) && (month == null || c.get(Calendar.MONTH) == month)
                 }
             if (hit) meta += m.id
+            // Texte lu dans la photo (document, capture, ticket…)
+            else if (q.length >= 3 && texts[m.id]?.let { norm(it).contains(q) } == true) meta += m.id
             if (hit && !exact) exact = norm(m.bucket) == q ||
                 (place != null && (norm(place.first) == q || norm(Geocoder.countryName(place.second)) == q))
         }

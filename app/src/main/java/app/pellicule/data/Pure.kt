@@ -203,68 +203,63 @@ fun straightenScale(w: Int, h: Int, degrees: Float): Float {
 }
 
 
-/** Gomme magique : calculs autour du modèle (zone traitée, masque élargi, fondu des bords). */
-object Inpaint {
-    /** Taille d'entrée du modèle (LaMa : 512 × 512). */
-    const val SIZE = 512
+/** Lecture du texte (PaddleOCR) : calculs autour des modèles, sans Android. */
+object Ocr {
+    /** Une zone de texte trouvée : rectangle dans l'image d'origine, et confiance moyenne. */
+    data class Box(val left: Float, val top: Float, val right: Float, val bottom: Float, val score: Float)
 
     /**
-     * Zone envoyée au modèle autour de ce qu'on a peint ([l], [t], [r], [b] : bords, exclus à droite et en bas) :
-     * deux fois plus grande que le tracé (le modèle a besoin du décor autour), carrée si l'image le permet,
-     * au moins [SIZE] px si l'image est assez grande. Renvoie gauche, haut, droite, bas.
+     * Zones de texte d'après la carte du détecteur ([prob] : [w] × [h], 0 à 1) : pixels au-dessus de [thresh]
+     * regroupés (voisins), gardés si leur confiance moyenne dépasse [boxThresh], puis élargis (le modèle
+     * rétrécit les zones) et ramenés à l'image d'origine ([sx], [sy] : échelle carte → image).
      */
-    fun region(l: Int, t: Int, r: Int, b: Int, w: Int, h: Int): IntArray {
-        val side = maxOf((maxOf(r - l, b - t) * 2), minOf(SIZE, maxOf(w, h)))
-        val sw = minOf(side, w); val sh = minOf(side, h)
-        val cx = (l + r) / 2; val cy = (t + b) / 2
-        val left = (cx - sw / 2).coerceIn(0, w - sw); val top = (cy - sh / 2).coerceIn(0, h - sh)
-        // Le tracé entier doit être dedans (cas d'un tracé plus large que l'image n'en laisse de place)
-        val L = minOf(left, l); val T = minOf(top, t)
-        return intArrayOf(L, T, maxOf(L + sw, r).coerceAtMost(w), maxOf(T + sh, b).coerceAtMost(h))
+    fun boxes(prob: FloatArray, w: Int, h: Int, sx: Float, sy: Float, imgW: Int, imgH: Int,
+              thresh: Float = 0.3f, boxThresh: Float = 0.6f, unclip: Float = 1.5f, minPixels: Int = 10): List<Box> {
+        val label = IntArray(w * h)
+        val stack = IntArray(w * h)
+        val out = ArrayList<Box>()
+        var cur = 0
+        for (start in 0 until w * h) {
+            if (prob[start] <= thresh || label[start] != 0) continue
+            cur++
+            var sp = 0; stack[sp++] = start; label[start] = cur
+            var n = 0; var sum = 0f; var x0 = w; var y0 = h; var x1 = 0; var y1 = 0
+            while (sp > 0) {
+                val i = stack[--sp]
+                val x = i % w; val y = i / w
+                n++; sum += prob[i]
+                if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
+                if (x > 0 && prob[i - 1] > thresh && label[i - 1] == 0) { label[i - 1] = cur; stack[sp++] = i - 1 }
+                if (x < w - 1 && prob[i + 1] > thresh && label[i + 1] == 0) { label[i + 1] = cur; stack[sp++] = i + 1 }
+                if (y > 0 && prob[i - w] > thresh && label[i - w] == 0) { label[i - w] = cur; stack[sp++] = i - w }
+                if (y < h - 1 && prob[i + w] > thresh && label[i + w] == 0) { label[i + w] = cur; stack[sp++] = i + w }
+            }
+            if (n < minPixels || sum / n < boxThresh) continue
+            val bw = (x1 + 1 - x0).toFloat(); val bh = (y1 + 1 - y0).toFloat()
+            val d = bw * bh * unclip / (2 * (bw + bh))
+            out += Box(((x0 - d) * sx).coerceAtLeast(0f), ((y0 - d) * sy).coerceAtLeast(0f),
+                ((x1 + 1 + d) * sx).coerceAtMost(imgW.toFloat()), ((y1 + 1 + d) * sy).coerceAtMost(imgH.toFloat()), sum / n)
+        }
+        // Ordre de lecture : lignes de haut en bas, puis de gauche à droite
+        val lineH = out.map { it.bottom - it.top }.sorted().let { if (it.isEmpty()) 1f else it[it.size / 2] }.coerceAtLeast(1f)
+        return out.sortedWith(compareBy<Box> { ((it.top + it.bottom) / 2 / (lineH * 0.7f)).toInt() }.thenBy { it.left })
     }
 
-    /** Élargit un masque de [radius] pixels (carré, en deux passes). */
-    fun dilate(m: BooleanArray, w: Int, h: Int, radius: Int): BooleanArray {
-        if (radius <= 0) return m.copyOf()
-        val tmp = BooleanArray(m.size)
-        for (y in 0 until h) {
-            // passe gauche → droite puis droite → gauche : distance au point marqué le plus proche
-            var last = Int.MIN_VALUE / 2
-            for (x in 0 until w) { if (m[y * w + x]) last = x; if (x - last <= radius) tmp[y * w + x] = true }
-            last = Int.MAX_VALUE / 2
-            for (x in w - 1 downTo 0) { if (m[y * w + x]) last = x; if (last - x <= radius) tmp[y * w + x] = true }
-        }
-        val out = BooleanArray(m.size)
-        for (x in 0 until w) {
-            var last = Int.MIN_VALUE / 2
-            for (y in 0 until h) { if (tmp[y * w + x]) last = y; if (y - last <= radius) out[y * w + x] = true }
-            last = Int.MAX_VALUE / 2
-            for (y in h - 1 downTo 0) { if (tmp[y * w + x]) last = y; if (last - y <= radius) out[y * w + x] = true }
-        }
-        return out
-    }
-
-    /** Flou en boîte (deux passes) : bords adoucis du masque, pour un raccord invisible. */
-    fun blur(a: FloatArray, w: Int, h: Int, radius: Int): FloatArray {
-        if (radius <= 0) return a.copyOf()
-        val tmp = FloatArray(a.size); val out = FloatArray(a.size)
-        val n = 2 * radius + 1
-        for (y in 0 until h) {
-            var sum = 0f
-            for (x in -radius..radius) sum += a[y * w + x.coerceIn(0, w - 1)]
-            for (x in 0 until w) {
-                tmp[y * w + x] = sum / n
-                sum += a[y * w + (x + radius + 1).coerceAtMost(w - 1)] - a[y * w + (x - radius).coerceAtLeast(0)]
+    /**
+     * Décodage CTC glouton : [probs] = [steps] × [classes] ; classe 0 = « rien », 1… = [dict], la dernière = espace.
+     * Renvoie le texte et la confiance moyenne des caractères lus.
+     */
+    fun decode(probs: FloatArray, steps: Int, classes: Int, dict: List<String>): Pair<String, Float> {
+        val sb = StringBuilder(); var prev = -1; var sum = 0f; var n = 0
+        for (t in 0 until steps) {
+            var best = 0; var bv = probs[t * classes]
+            for (c in 1 until classes) { val v = probs[t * classes + c]; if (v > bv) { bv = v; best = c } }
+            if (best != 0 && best != prev) {
+                sb.append(if (best - 1 < dict.size) dict[best - 1] else " ")
+                sum += bv; n++
             }
+            prev = best
         }
-        for (x in 0 until w) {
-            var sum = 0f
-            for (y in -radius..radius) sum += tmp[y.coerceIn(0, h - 1) * w + x]
-            for (y in 0 until h) {
-                out[y * w + x] = sum / n
-                sum += tmp[(y + radius + 1).coerceAtMost(h - 1) * w + x] - tmp[(y - radius).coerceAtLeast(0) * w + x]
-            }
-        }
-        return out
+        return sb.toString().trim() to (if (n == 0) 0f else sum / n)
     }
 }

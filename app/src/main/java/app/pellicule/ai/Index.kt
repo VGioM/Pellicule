@@ -27,10 +27,10 @@ import java.nio.ByteOrder
 data class Person(val id: Long, val name: String?, val count: Int, val hidden: Boolean, val coverFace: Long)
 
 /** Base locale de l'analyse (dans l'espace privé de l'appli, jamais sauvegardée ni envoyée). */
-class IndexDb(context: Context) : SQLiteOpenHelper(context, "index.db", null, 2) {
+class IndexDb(context: Context) : SQLiteOpenHelper(context, "index.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE media (id INTEGER PRIMARY KEY, modified INTEGER, clip BLOB, lat REAL, lon REAL, city TEXT, country TEXT, faces INTEGER DEFAULT 0, sharp REAL)")
+        db.execSQL("CREATE TABLE media (id INTEGER PRIMARY KEY, modified INTEGER, clip BLOB, lat REAL, lon REAL, city TEXT, country TEXT, faces INTEGER DEFAULT 0, sharp REAL, ocr TEXT, ocr_done INTEGER DEFAULT 0)")
         db.execSQL("CREATE TABLE faces (fid INTEGER PRIMARY KEY AUTOINCREMENT, media_id INTEGER, x REAL, y REAL, w REAL, h REAL, vec BLOB, person INTEGER, thumb BLOB)")
         db.execSQL("CREATE INDEX faces_media ON faces(media_id)")
         db.execSQL("CREATE INDEX faces_person ON faces(person)")
@@ -40,6 +40,11 @@ class IndexDb(context: Context) : SQLiteOpenHelper(context, "index.db", null, 2)
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         // 2 : netteté de chaque photo (pour « Nettoyer ») ; calculée ensuite pour les photos déjà analysées
         if (oldVersion < 2) db.execSQL("ALTER TABLE media ADD COLUMN sharp REAL")
+        // 3 : texte lu dans les photos (documents, captures, panneaux) ; lu ensuite pour les photos déjà analysées
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE media ADD COLUMN ocr TEXT")
+            db.execSQL("ALTER TABLE media ADD COLUMN ocr_done INTEGER DEFAULT 0")
+        }
     }
 
     companion object {
@@ -112,6 +117,7 @@ class Indexer(private val context: Context, private val models: Models, private 
             vectors = null
             _version.value++
             fillMissingSharpness(present)
+            fillMissingText(present)
         } finally {
             _state.value = _state.value.copy(running = false)
             lock.unlock()
@@ -131,6 +137,60 @@ class Indexer(private val context: Context, private val models: Models, private 
             val city = g.nearest(lat, lon) ?: continue
             w.update("media", ContentValues().apply { put("city", city.name); put("country", city.country) }, "id = ?", arrayOf(id.toString()))
         }
+    }
+
+    // ---------------------------------------------------------------- Texte dans les photos
+
+    /** Descriptions d'images qui contiennent souvent du texte (mesuré : un document ≈ 0,25 ; une photo ordinaire < 0,17). */
+    private val textPrompts by lazy {
+        listOf("a photo of a document with text", "a photo of a sign with writing", "a screenshot of a phone screen",
+            "a photo of a receipt", "a photo of a book page", "a photo of a whiteboard with text").map { models.textEmbedding(it) }
+    }
+
+    /** Vaut la peine de lire le texte : capture d'écran, ou photo qui ressemble à un document, un panneau… */
+    private fun likelyText(m: Media, clip: FloatArray?): Boolean =
+        !m.isVideo && (m.isScreenshot || (clip != null && textPrompts.maxOf { FaceMath.dot(clip, it) } >= TEXT_LIKELY))
+
+    /** Texte lu sur la photo elle-même (jusqu'à 2048 px : la vignette d'Android est trop petite pour les petits caractères). */
+    private fun readText(m: Media): String? {
+        val b = runCatching {
+            android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(context.contentResolver, m.uri)) { d, info, _ ->
+                val s = 2048f / maxOf(info.size.width, info.size.height)
+                if (s < 1f) d.setTargetSize((info.size.width * s).toInt().coerceAtLeast(1), (info.size.height * s).toInt().coerceAtLeast(1))
+                d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        }.getOrNull() ?: thumbnail(m, 1600) ?: return null
+        return try { step("texte", m) { models.readText(b) } } finally { b.recycle() }
+    }
+
+    /** Texte des photos analysées avant la lecture du texte (mise à jour depuis la 2.0) : seulement celles qui en ont l'air. */
+    private suspend fun fillMissingText(present: Set<Long>) {
+        val rows = ArrayList<Pair<Long, FloatArray?>>()
+        db.readableDatabase.rawQuery("SELECT id, clip FROM media WHERE ocr_done = 0", null).use { c ->
+            while (c.moveToNext()) rows += c.getLong(0) to c.getBlob(1)?.let { IndexDb.fromBlob(it) }
+        }
+        if (rows.isEmpty()) return
+        val byId = repoItems.filter { it.id in present }.associateBy { it.id }
+        val w = db.writableDatabase
+        for ((id, clip) in rows) {
+            currentCoroutineContext().ensureActive()
+            val m = byId[id] ?: continue
+            val text = if (likelyText(m, clip)) readText(m) else null
+            w.update("media", ContentValues().apply { put("ocr", text?.takeIf { it.isNotBlank() }); put("ocr_done", 1) }, "id = ?", arrayOf(id.toString()))
+            yield()
+        }
+        _version.value++
+    }
+
+    /** Texte lu dans chaque photo qui en contient (identifiant → texte). */
+    fun texts(): Map<Long, String> {
+        val out = HashMap<Long, String>()
+        db.readableDatabase.rawQuery("SELECT id, ocr FROM media WHERE ocr IS NOT NULL AND ocr != ''", null).use { c -> while (c.moveToNext()) out[c.getLong(0)] = c.getString(1) }
+        return out
+    }
+
+    fun textOf(id: Long): String? = db.readableDatabase.rawQuery("SELECT ocr FROM media WHERE id = ?", arrayOf(id.toString())).use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
     }
 
     /** Netteté des photos analysées avant qu'on la mesure (mise à jour depuis la 1.0) : une petite vignette suffit. */
@@ -183,7 +243,7 @@ class Indexer(private val context: Context, private val models: Models, private 
     }.getOrNull()
 
     private fun analyze(m: Media) {
-        val bmp = thumbnail(m, 640) ?: run { save(m, null, null, null, emptyList(), null); return }
+        val bmp = thumbnail(m, 640) ?: run { save(m, null, null, null, emptyList(), null, null); return }
         try {
             // Chaque étape à part : une erreur sur l'une n'empêche pas les autres (ni l'enregistrement)
             val clip = step("contenu", m) { models.imageEmbedding(bmp) }
@@ -196,7 +256,8 @@ class Indexer(private val context: Context, private val models: Models, private 
                     .map { f -> Triple(f, models.faceEmbedding(bmp, f), models.faceThumb(bmp, f)) }
             }.orEmpty()
             val sharp = if (m.isVideo) null else step("netteté", m) { sharpness(bmp) }
-            save(m, clip, ll, city, faces, sharp)
+            val text = if (likelyText(m, clip)) readText(m) else null
+            save(m, clip, ll, city, faces, sharp, text)
         } finally {
             bmp.recycle()
         }
@@ -209,7 +270,7 @@ class Indexer(private val context: Context, private val models: Models, private 
         null
     }
 
-    private fun save(m: Media, clip: FloatArray?, ll: DoubleArray?, city: app.pellicule.data.City?, faces: List<Triple<Face, FloatArray, Bitmap>>, sharp: Float?) {
+    private fun save(m: Media, clip: FloatArray?, ll: DoubleArray?, city: app.pellicule.data.City?, faces: List<Triple<Face, FloatArray, Bitmap>>, sharp: Float?, text: String?) {
         val w = db.writableDatabase
         w.beginTransaction()
         try {
@@ -221,6 +282,7 @@ class Indexer(private val context: Context, private val models: Models, private 
                 if (city != null) { put("city", city.name); put("country", city.country) }
                 put("faces", 1)
                 if (sharp != null) put("sharp", sharp) else putNull("sharp")
+                put("ocr", text?.takeIf { it.isNotBlank() }); put("ocr_done", 1)
             }, SQLiteDatabase.CONFLICT_REPLACE)
             if (faces.isNotEmpty()) {
                 val c = loadClusters()
@@ -343,3 +405,6 @@ class Indexer(private val context: Context, private val models: Models, private 
 
     fun indexedCount(): Int = db.readableDatabase.rawQuery("SELECT COUNT(*) FROM media", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 }
+
+/** Seuil « contient probablement du texte » (voir Indexer.likelyText). */
+private const val TEXT_LIKELY = 0.17f
