@@ -111,10 +111,23 @@ private fun contrast(c: Float): AColorMatrix { val k = 1f + c; val t = (1f - k) 
 private fun warm(w: Float) = AColorMatrix(floatArrayOf(1f + 0.12f * w, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 1f - 0.12f * w, 0f, 0f, 0f, 0f, 0f, 1f, 0f))
 
 /** Applique rotation (degrés), symétrie, recadrage (0..1 sur l'image tournée) et couleurs. */
-fun render(src: Bitmap, rotation: Int, flip: Boolean, crop: Rect, a: Adjust): Bitmap {
-    // Rotation d'abord, puis miroir (horizontal, tel qu'affiché)
+/** Quart de tour, miroir (horizontal, tel qu'affiché), puis petit angle (photo agrandie pour ne pas laisser de coin vide). */
+fun turn(src: Bitmap, rotation: Int, flip: Boolean, angle: Float): Bitmap {
     val m = Matrix().apply { postRotate(rotation.toFloat()); if (flip) postScale(-1f, 1f) }
-    val turned = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+    val base = if (rotation == 0 && !flip) src else Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+    if (angle == 0f) return base
+    val w = base.width; val h = base.height
+    val s = app.pellicule.data.straightenScale(w, h, angle)
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    android.graphics.Canvas(out).drawBitmap(base, Matrix().apply {
+        postTranslate(-w / 2f, -h / 2f); postRotate(angle); postScale(s, s); postTranslate(w / 2f, h / 2f)
+    }, Paint(Paint.FILTER_BITMAP_FLAG))
+    if (base !== src) base.recycle()
+    return out
+}
+
+fun render(src: Bitmap, rotation: Int, flip: Boolean, angle: Float, crop: Rect, a: Adjust): Bitmap {
+    val turned = turn(src, rotation, flip, angle)
     val x = (crop.left * turned.width).roundToInt().coerceIn(0, turned.width - 1)
     val y = (crop.top * turned.height).roundToInt().coerceIn(0, turned.height - 1)
     val w = (crop.width * turned.width).roundToInt().coerceIn(1, turned.width - x)
@@ -135,12 +148,13 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
     var tab by remember { mutableIntStateOf(0) }
     var rotation by remember { mutableIntStateOf(0) }
     var flip by remember { mutableStateOf(false) }
+    var angle by remember { mutableFloatStateOf(0f) }
     var crop by remember { mutableStateOf(Rect(0f, 0f, 1f, 1f)) }
     var ratio by remember { mutableFloatStateOf(0f) } // 0 = libre
     var adjust by remember { mutableStateOf(Adjust()) }
     var saving by remember { mutableStateOf(false) }
     var askLeave by remember { mutableStateOf(false) }
-    val changed = rotation != 0 || flip || crop != Rect(0f, 0f, 1f, 1f) || adjust != Adjust()
+    val changed = rotation != 0 || flip || angle != 0f || crop != Rect(0f, 0f, 1f, 1f) || adjust != Adjust()
 
     DisposableEffect(Unit) { vm.immersive = true; onDispose { vm.immersive = false } }
     BackHandler { if (changed) askLeave = true else vm.back() }
@@ -156,9 +170,7 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
         }
     }
     // Aperçu tourné (le recadrage et les couleurs s'appliquent en direct par-dessus)
-    val turned = remember(preview, rotation, flip) {
-        preview?.let { p -> Bitmap.createBitmap(p, 0, 0, p.width, p.height, Matrix().apply { postRotate(rotation.toFloat()); if (flip) postScale(-1f, 1f) }, true) }
-    }
+    val turned = remember(preview, rotation, flip, angle) { preview?.let { p -> turn(p, rotation, flip, angle) } }
 
     fun applyRatio(r: Float) {
         ratio = r
@@ -181,7 +193,7 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
                         if (s < 1f) d.setTargetSize((info.size.width * s).roundToInt(), (info.size.height * s).roundToInt())
                         d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                     }
-                    val out = render(full, rotation, flip, crop, adjust)
+                    val out = render(full, rotation, flip, angle, crop, adjust)
                     full.recycle()
                     MediaOps.saveEdited(context, media, out).also { out.recycle() }
                 }
@@ -196,7 +208,7 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { if (changed) askLeave = true else vm.back() }) { Icon(Icons.Rounded.Close, "Fermer", tint = Color.White) }
             Text("Modifier", color = Color.White, fontSize = 18.sp, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
-            if (changed) IconButton(onClick = { rotation = 0; flip = false; crop = Rect(0f, 0f, 1f, 1f); ratio = 0f; adjust = Adjust() }) {
+            if (changed) IconButton(onClick = { rotation = 0; flip = false; angle = 0f; crop = Rect(0f, 0f, 1f, 1f); ratio = 0f; adjust = Adjust() }) {
                 Icon(Icons.AutoMirrored.Rounded.Undo, "Réinitialiser", tint = Color.White)
             }
             Button(onClick = { save() }, enabled = changed && !saving, modifier = Modifier.padding(end = 8.dp)) { Text("Enregistrer une copie") }
@@ -213,13 +225,21 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
         // Outils
         @Composable fun toolbox(m: Modifier) = Column(m.background(Color(0xFF111111)).navigationBarsPadding().padding(bottom = 8.dp)) {
             when (tab) {
-                0 -> Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                0 -> Column {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Redresser", color = Color.White, fontSize = 13.sp, modifier = Modifier.width(86.dp))
+                    Slider(angle, { angle = (it * 2).roundToInt() / 2f }, valueRange = -45f..45f, modifier = Modifier.weight(1f))
+                    Text(if (angle == 0f) "0°" else String.format(java.util.Locale.FRANCE, "%+.1f°", angle), color = Color.White, fontSize = 12.sp,
+                        modifier = Modifier.width(52.dp).clickable { angle = 0f })
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { rotation = (rotation + 90) % 360; crop = Rect(0f, 0f, 1f, 1f); if (ratio != 0f) ratio = 0f }) { Icon(Icons.Rounded.RotateRight, "Pivoter", tint = Color.White) }
                     IconButton(onClick = { flip = !flip; crop = Rect(1f - crop.right, crop.top, 1f - crop.left, crop.bottom) }) { Icon(Icons.Rounded.Flip, "Retourner", tint = Color.White) }
                     listOf(0f to "Libre", 1f to "1:1", 4f / 3 to "4:3", 3f / 4 to "3:4", 3f / 2 to "3:2", 16f / 9 to "16:9", 9f / 16 to "9:16").forEach { (r, l) ->
                         FilterChip(ratio == r, { applyRatio(r) }, { Text(l, color = Color.White) })
                     }
+                }
                 }
                 1 -> Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                     @Composable fun slider(label: String, v: Float, set: (Float) -> Unit) {

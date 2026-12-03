@@ -69,6 +69,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.pellicule.data.Media
 import app.pellicule.ui.AlbumPicker
 import app.pellicule.ui.AlbumsScreen
+import app.pellicule.ui.CleanListScreen
+import app.pellicule.ui.CleanScreen
 import app.pellicule.ui.CollectionKind
 import app.pellicule.ui.EditorScreen
 import app.pellicule.ui.LockedScreen
@@ -83,6 +85,7 @@ import app.pellicule.ui.SetScreen
 import app.pellicule.ui.SettingsScreen
 import app.pellicule.ui.Tab
 import app.pellicule.ui.TrashScreen
+import app.pellicule.ui.TrimScreen
 import app.pellicule.ui.ViewerScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -230,6 +233,9 @@ private fun Root(vm: MainViewModel, access: Access, onAccessChanged: () -> Unit)
                         // Un état neuf pour chaque photo ouverte (sinon la page de la visionneuse précédente reste)
                         is Screen.Viewer -> key(current) { ViewerScreen(vm, current.items, current.start, onMove, onLock) }
                         is Screen.Editor -> key(current) { EditorScreen(vm, current.media) }
+                        is Screen.Trim -> key(current) { TrimScreen(vm, current.media) }
+                        Screen.Clean -> CleanScreen(vm)
+                        is Screen.CleanList -> CleanListScreen(vm, current.kind)
                     }
                 }
                 if (access == Access.PARTIAL && isRoot) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer)

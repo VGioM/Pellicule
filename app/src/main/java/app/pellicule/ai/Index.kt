@@ -27,17 +27,20 @@ import java.nio.ByteOrder
 data class Person(val id: Long, val name: String?, val count: Int, val hidden: Boolean, val coverFace: Long)
 
 /** Base locale de l'analyse (dans l'espace privé de l'appli, jamais sauvegardée ni envoyée). */
-class IndexDb(context: Context) : SQLiteOpenHelper(context, "index.db", null, 1) {
+class IndexDb(context: Context) : SQLiteOpenHelper(context, "index.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE media (id INTEGER PRIMARY KEY, modified INTEGER, clip BLOB, lat REAL, lon REAL, city TEXT, country TEXT, faces INTEGER DEFAULT 0)")
+        db.execSQL("CREATE TABLE media (id INTEGER PRIMARY KEY, modified INTEGER, clip BLOB, lat REAL, lon REAL, city TEXT, country TEXT, faces INTEGER DEFAULT 0, sharp REAL)")
         db.execSQL("CREATE TABLE faces (fid INTEGER PRIMARY KEY AUTOINCREMENT, media_id INTEGER, x REAL, y REAL, w REAL, h REAL, vec BLOB, person INTEGER, thumb BLOB)")
         db.execSQL("CREATE INDEX faces_media ON faces(media_id)")
         db.execSQL("CREATE INDEX faces_person ON faces(person)")
         db.execSQL("CREATE TABLE persons (pid INTEGER PRIMARY KEY, name TEXT, hidden INTEGER DEFAULT 0, center BLOB, count INTEGER)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // 2 : netteté de chaque photo (pour « Nettoyer ») ; calculée ensuite pour les photos déjà analysées
+        if (oldVersion < 2) db.execSQL("ALTER TABLE media ADD COLUMN sharp REAL")
+    }
 
     companion object {
         fun toBlob(v: FloatArray): ByteArray = ByteBuffer.allocate(v.size * 4).order(ByteOrder.LITTLE_ENDIAN).apply { v.forEach { putFloat(it) } }.array()
@@ -84,6 +87,7 @@ class Indexer(private val context: Context, private val models: Models, private 
     /** Analyse ce qui manque parmi [all] (du plus récent au plus ancien). */
     suspend fun run(all: List<Media>, maxItems: Int = Int.MAX_VALUE) = withContext(Dispatchers.Default) {
         if (!lock.tryLock()) return@withContext
+        repoItems = all
         try {
             val known = HashMap<Long, Long>()
             db.readableDatabase.rawQuery("SELECT id, modified FROM media", null).use { c -> while (c.moveToNext()) known[c.getLong(0)] = c.getLong(1) }
@@ -107,6 +111,7 @@ class Indexer(private val context: Context, private val models: Models, private 
             _state.value = IndexState(total, total, false)
             vectors = null
             _version.value++
+            fillMissingSharpness(present)
         } finally {
             _state.value = _state.value.copy(running = false)
             lock.unlock()
@@ -128,12 +133,48 @@ class Indexer(private val context: Context, private val models: Models, private 
         }
     }
 
+    /** Netteté des photos analysées avant qu'on la mesure (mise à jour depuis la 1.0) : une petite vignette suffit. */
+    private suspend fun fillMissingSharpness(present: Set<Long>) {
+        val ids = ArrayList<Long>()
+        db.readableDatabase.rawQuery("SELECT id FROM media WHERE sharp IS NULL", null).use { c -> while (c.moveToNext()) ids += c.getLong(0) }
+        val byId = repoItems.filter { it.id in present && !it.isVideo }.associateBy { it.id }
+        val w = db.writableDatabase
+        for (id in ids) {
+            currentCoroutineContext().ensureActive()
+            val m = byId[id] ?: continue
+            val bmp = thumbnail(m, 512) ?: continue
+            val s = try { sharpness(bmp) } finally { bmp.recycle() }
+            w.update("media", ContentValues().apply { put("sharp", s) }, "id = ?", arrayOf(id.toString()))
+            yield()
+        }
+    }
+
+    /** Dernière liste reçue, pour retrouver une photo d'après son identifiant. */
+    @Volatile private var repoItems: List<Media> = emptyList()
+
+    private fun sharpness(src: Bitmap): Float {
+        val s = minOf(1f, 512f / maxOf(src.width, src.height))
+        val b = if (s < 1f) Bitmap.createScaledBitmap(src, (src.width * s).toInt().coerceAtLeast(3), (src.height * s).toInt().coerceAtLeast(3), true) else src
+        val px = IntArray(b.width * b.height)
+        b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+        val v = app.pellicule.data.Sharpness.of(app.pellicule.data.Sharpness.gray(px), b.width, b.height)
+        if (b !== src) b.recycle()
+        return v
+    }
+
+    /** Netteté de chaque photo mesurée (identifiant → score). */
+    fun sharpnessAll(): Map<Long, Float> {
+        val out = HashMap<Long, Float>()
+        db.readableDatabase.rawQuery("SELECT id, sharp FROM media WHERE sharp IS NOT NULL", null).use { c -> while (c.moveToNext()) out[c.getLong(0)] = c.getFloat(1) }
+        return out
+    }
+
     private fun thumbnail(m: Media, px: Int): Bitmap? = runCatching {
         context.contentResolver.loadThumbnail(m.uri, Size(px, px), null)
     }.getOrNull()
 
     private fun analyze(m: Media) {
-        val bmp = thumbnail(m, 640) ?: run { save(m, null, null, null, emptyList()); return }
+        val bmp = thumbnail(m, 640) ?: run { save(m, null, null, null, emptyList(), null); return }
         try {
             // Chaque étape à part : une erreur sur l'une n'empêche pas les autres (ni l'enregistrement)
             val clip = step("contenu", m) { models.imageEmbedding(bmp) }
@@ -145,7 +186,8 @@ class Indexer(private val context: Context, private val models: Models, private 
                     .sortedByDescending { it.area }.take(12)
                     .map { f -> Triple(f, models.faceEmbedding(bmp, f), models.faceThumb(bmp, f)) }
             }.orEmpty()
-            save(m, clip, ll, city, faces)
+            val sharp = if (m.isVideo) null else step("netteté", m) { sharpness(bmp) }
+            save(m, clip, ll, city, faces, sharp)
         } finally {
             bmp.recycle()
         }
@@ -158,7 +200,7 @@ class Indexer(private val context: Context, private val models: Models, private 
         null
     }
 
-    private fun save(m: Media, clip: FloatArray?, ll: DoubleArray?, city: app.pellicule.data.City?, faces: List<Triple<Face, FloatArray, Bitmap>>) {
+    private fun save(m: Media, clip: FloatArray?, ll: DoubleArray?, city: app.pellicule.data.City?, faces: List<Triple<Face, FloatArray, Bitmap>>, sharp: Float?) {
         val w = db.writableDatabase
         w.beginTransaction()
         try {
@@ -169,6 +211,7 @@ class Indexer(private val context: Context, private val models: Models, private 
                 if (ll != null) { put("lat", ll[0]); put("lon", ll[1]) }
                 if (city != null) { put("city", city.name); put("country", city.country) }
                 put("faces", 1)
+                if (sharp != null) put("sharp", sharp) else putNull("sharp")
             }, SQLiteDatabase.CONFLICT_REPLACE)
             if (faces.isNotEmpty()) {
                 val c = loadClusters()

@@ -7,6 +7,10 @@ import app.pellicule.ai.FaceMath
 import app.pellicule.ai.FrenchQuery
 import app.pellicule.ai.Search
 import app.pellicule.data.City
+import app.pellicule.data.Cleaner
+import app.pellicule.data.Media
+import app.pellicule.data.Sharpness
+import app.pellicule.data.straightenScale
 import app.pellicule.data.Geocoder
 import app.pellicule.data.MotionPhoto
 import app.pellicule.data.Timeline
@@ -190,5 +194,89 @@ class PureTest {
         val enc = VaultCrypto.encryptBytes(Random.nextBytes(100_000), key)
         try { VaultCrypto.decrypt(enc.copyOf(enc.size - 3).inputStream(), ByteArrayOutputStream(), key); fail() } catch (e: VaultCorruptException) { }
         assertNotNull(enc)
+    }
+
+    // ---------------------------------------------------------------- Nettoyer
+
+    /**
+     * Une photo pour les tests : créée sans son constructeur, qui exige une vraie Uri d'Android
+     * (absente ici) ; l'Uri n'est jamais lue par ce qu'on teste.
+     */
+    private fun media(id: Long, date: Long, size: Long = 1000, w: Int = 100, h: Int = 100, video: Boolean = false, fav: Boolean = false, path: String = "DCIM/Camera/"): Media {
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null) as sun.misc.Unsafe
+        val m = unsafe.allocateInstance(Media::class.java) as Media
+        fun set(name: String, v: Any?) = Media::class.java.getDeclaredField(name).apply { isAccessible = true }.set(m, v)
+        set("id", id); set("name", "p$id.jpg"); set("mime", if (video) "video/mp4" else "image/jpeg"); set("isVideo", video)
+        set("date", date); set("modified", date); set("size", size); set("width", w); set("height", h); set("duration", 0L)
+        set("bucketId", 1L); set("bucket", "Camera"); set("relativePath", path); set("path", "/x"); set("favorite", fav); set("expires", 0L)
+        return m
+    }
+
+    private fun vec(vararg v: Float) = FaceMath.normalize(v)
+
+    @Test fun similarPhotosAreGroupedAndBestIsKept() {
+        val t = 1_700_000_000_000L
+        val items = listOf(
+            media(1, t, w = 4000, h = 3000), media(2, t + 1000, w = 4000, h = 3000), media(3, t + 2000, w = 2000, h = 1500),
+            media(4, t + 5000), // autre sujet, même moment
+            media(5, t + 2 * Cleaner.WINDOW_MS, w = 4000, h = 3000), // même image mais bien plus tard : pas une rafale
+        )
+        val same = vec(1f, 0.1f, 0f); val close = vec(1f, 0.12f, 0.02f); val other = vec(0f, 1f, 0f)
+        val vectors = mapOf(1L to same, 2L to close, 3L to same, 4L to other, 5L to same)
+        val sharp = mapOf(1L to 200f, 2L to 900f, 3L to 1500f)
+        val groups = Cleaner.similar(items, vectors, sharp)
+        assertEquals(1, groups.size)
+        // La plus nette est gardée (la 3, même si elle est plus petite : la netteté passe avant)
+        assertEquals(3L, groups[0].keep.id)
+        assertEquals(listOf(1L, 2L), groups[0].others.map { it.id })
+        // Une favorite est toujours gardée
+        val fav = Cleaner.similar(listOf(media(1, t, w = 4000, h = 3000, fav = true)) + items.drop(1), vectors, sharp)
+        assertEquals(1L, fav[0].keep.id)
+    }
+
+    @Test fun exactCopiesAndOtherSuggestions() {
+        val t = 1_700_000_000_000L
+        val items = listOf(media(1, t, size = 5000), media(2, t + 10, size = 5000), media(3, t + 20, size = 5000), media(4, t, size = 7000))
+        val sig = mapOf(1L to "a", 2L to "a", 3L to "b", 4L to "a")
+        val g = Cleaner.exact(items) { sig[it.id] }
+        assertEquals(1, g.size); assertEquals(1L, g[0].keep.id); assertEquals(listOf(2L), g[0].others.map { it.id })
+
+        val sharp = mapOf(1L to 5f, 2L to 25f, 3L to 400f)
+        assertEquals(listOf(1L, 2L), Cleaner.blurry(items, sharp).map { it.id })
+        assertEquals(emptyList<Long>(), Cleaner.blurry(listOf(media(1, t, fav = true)), sharp).map { it.id })
+        // Capture d'écran unie : pas une photo floue
+        assertEquals(emptyList<Long>(), Cleaner.blurry(listOf(media(1, t, path = "Pictures/Screenshots/")), sharp).map { it.id })
+
+        val now = t + 40 * 86_400_000L
+        val shots = listOf(media(10, t, path = "Pictures/Screenshots/"), media(11, now - 86_400_000L, path = "Pictures/Screenshots/"), media(12, t))
+        assertEquals(listOf(10L), Cleaner.oldScreenshots(shots, now).map { it.id })
+        val vids = listOf(media(20, t, size = 300L shl 20, video = true), media(21, t, size = 10L shl 20, video = true), media(22, t, size = 150L shl 20, video = true))
+        assertEquals(listOf(20L, 22L), Cleaner.bigVideos(vids).map { it.id })
+    }
+
+    @Test fun sharpnessSeparatesSharpFromFlat() {
+        val w = 64; val h = 64
+        val checker = FloatArray(w * h) { i -> if (((i % w) / 4 + (i / w) / 4) % 2 == 0) 0f else 255f }
+        val flat = FloatArray(w * h) { 128f }
+        val gradient = FloatArray(w * h) { i -> (i % w) * 4f }
+        assertTrue(Sharpness.of(checker, w, h) > 1000f)
+        assertEquals(0f, Sharpness.of(flat, w, h), 1e-3f)
+        assertTrue(Sharpness.of(gradient, w, h) < Sharpness.BLURRY)
+        assertEquals(255f * 0.299f, Sharpness.gray(intArrayOf(0xFFFF0000.toInt()))[0], 0.01f)
+    }
+
+    @Test fun straightenFillsTheFrame() {
+        assertEquals(1f, straightenScale(4000, 3000, 0f), 0f)
+        // 4:3 tourné de 10° : agrandi de max((w cos + h sin) / w, (w sin + h cos) / h)
+        val r = Math.toRadians(10.0)
+        val expected = maxOf((4000 * Math.cos(r) + 3000 * Math.sin(r)) / 4000, (4000 * Math.sin(r) + 3000 * Math.cos(r)) / 3000).toFloat()
+        assertEquals(expected, straightenScale(4000, 3000, 10f), 1e-5f)
+        assertEquals(straightenScale(4000, 3000, 10f), straightenScale(4000, 3000, -10f), 1e-6f)
+        // Les 4 coins du cadre, ramenés dans la photo, restent à l'intérieur
+        val w = 4000.0; val h = 3000.0; val a = Math.toRadians(-10.0); val s = straightenScale(4000, 3000, 10f).toDouble()
+        for ((x, y) in listOf(-w / 2 to -h / 2, w / 2 to -h / 2, -w / 2 to h / 2, w / 2 to h / 2)) {
+            val ix = (x * Math.cos(a) - y * Math.sin(a)) / s; val iy = (x * Math.sin(a) + y * Math.cos(a)) / s
+            assertTrue(kotlin.math.abs(ix) <= w / 2 + 0.5 && kotlin.math.abs(iy) <= h / 2 + 0.5)
+        }
     }
 }

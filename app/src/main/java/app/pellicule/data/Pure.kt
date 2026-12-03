@@ -166,3 +166,38 @@ fun formatBytes(bytes: Long): String {
     while (v >= 1000 && i < units.lastIndex) { v /= 1000; i++ }
     return if (v >= 100) "%.0f %s".format(Locale.FRENCH, v, units[i]) else "%.1f %s".format(Locale.FRENCH, v, units[i])
 }
+
+
+/** Netteté d'une image : variance du laplacien sur l'image en gris (512 px de côté au plus). */
+object Sharpness {
+    /** Sous ce score, la photo est très probablement floue (mesuré : flou net < 20, photos nettes > 50). */
+    const val BLURRY = 30f
+
+    /** [gray] : niveaux de gris 0-255, ligne par ligne. */
+    fun of(gray: FloatArray, w: Int, h: Int): Float {
+        if (w < 3 || h < 3) return 0f
+        var sum = 0.0; var sum2 = 0.0; var n = 0
+        for (y in 1 until h - 1) for (x in 1 until w - 1) {
+            val i = y * w + x
+            val l = gray[i - w] + gray[i + w] + gray[i - 1] + gray[i + 1] - 4f * gray[i]
+            sum += l; sum2 += l * l; n++
+        }
+        val mean = sum / n
+        return (sum2 / n - mean * mean).toFloat()
+    }
+
+    /** Pixels ARGB → gris (mêmes poids que la norme : 0,299 R + 0,587 V + 0,114 B). */
+    fun gray(px: IntArray): FloatArray = FloatArray(px.size) { i ->
+        val p = px[i]
+        0.299f * ((p shr 16) and 0xFF) + 0.587f * ((p shr 8) and 0xFF) + 0.114f * (p and 0xFF)
+    }
+}
+
+
+/** Redresser une photo d'un petit angle : agrandissement nécessaire pour qu'aucun coin vide n'apparaisse. */
+fun straightenScale(w: Int, h: Int, degrees: Float): Float {
+    if (w <= 0 || h <= 0 || degrees == 0f) return 1f
+    val r = Math.toRadians(kotlin.math.abs(degrees).toDouble())
+    val c = kotlin.math.cos(r); val s = kotlin.math.sin(r)
+    return maxOf((w * c + h * s) / w, (w * s + h * c) / h).toFloat()
+}

@@ -29,7 +29,7 @@ Pensée pour GrapheneOS (et tout Android 11+), en remplacement de Google Photos 
 | 🗓️ **Chronologie** | Toutes les photos et vidéos par jour (« Aujourd'hui », « Hier », « Lundi »…) ou par mois ; pincer pour changer la taille des vignettes ; ascenseur rapide avec la date. |
 | ✨ **Souvenirs** | « Il y a 1 an », « Il y a 2 ans »… en haut de la chronologie. |
 | 🖼️ **Visionneuse** | Balayer, zoomer (pincer, double toucher), glisser vers le bas pour fermer, diaporama, infos (date, appareil, objectif, réglages, taille, lieu). |
-| 🎬 **Vidéos et photos animées** | Lecteur intégré (avance/retour rapide) ; les photos animées des Pixel (« Motion Photos ») se lisent d'un toucher. |
+| 🎬 **Vidéos et photos animées** | Lecteur intégré (avance/retour rapide) ; les photos animées des Pixel (« Motion Photos ») se lisent d'un toucher. **Couper une vidéo** : deux poignées sur une bande d'images, la copie garde la date de l'original. |
 | 📚 **Albums** | Favoris, vidéos, captures d'écran, et chaque dossier de photos (appareil photo, téléchargements…) ; un dossier peut être masqué de la chronologie (autocollants d'une messagerie…). |
 
 ### Retrouver
@@ -45,7 +45,8 @@ Pensée pour GrapheneOS (et tout Android 11+), en remplacement de Google Photos 
 | | |
 |---|---|
 | ✋ **Sélection** | Appui long, puis glisser pour en prendre une série ; ou toute une journée d'un coup. Partager, favoris, supprimer, déplacer ou copier vers un album (ou un nouveau). |
-| ✏️ **Retouche** | Recadrer (libre, 1:1, 4:3…), pivoter, retourner, luminosité, contraste, saturation, chaleur, 7 filtres. Enregistre une copie : l'original reste intact. |
+| ✏️ **Retouche** | Recadrer (libre, 1:1, 4:3…), redresser (au demi-degré près, sans coin vide), pivoter, retourner, luminosité, contraste, saturation, chaleur, 7 filtres. Enregistre une copie : l'original reste intact. |
+| 🧹 **Nettoyer** | Libère de la place : photos semblables (rafales, doubles prises : la plus nette est gardée), copies exactes, photos floues, grosses vidéos, anciennes captures d'écran. Tu revois tout avant ; rien ne part sans passer par la corbeille. |
 | 🗑️ **Corbeille** | Celle d'Android : 30 jours pour changer d'avis, « Annuler » juste après. |
 | 🔐 **Dossier verrouillé** | Photos et vidéos chiffrées (AES-256), protégées par un code et ton empreinte, invisibles de la chronologie, des autres applis et des sauvegardes. Se verrouille dès que tu quittes l'appli. |
 
@@ -54,6 +55,9 @@ Pensée pour GrapheneOS (et tout Android 11+), en remplacement de Google Photos 
 <img src="docs/screenshots/6-infos.png" width="200" alt="Infos d'une photo" />
 <img src="docs/screenshots/7-editeur.png" width="200" alt="Retouche" />
 <img src="docs/screenshots/8-sombre.png" width="200" alt="Thème sombre" />
+
+<img src="docs/screenshots/9-nettoyer.png" width="200" alt="Nettoyer" />
+<img src="docs/screenshots/10-couper.png" width="200" alt="Couper une vidéo" />
 
 <sub>Photos de démonstration : Wikimedia Commons, licences libres (<a href="docs/screenshots/CREDITS.md">auteurs</a>).</sub>
 </div>
@@ -78,7 +82,7 @@ L'APK pèse environ 100 Mo : ce sont surtout les modèles d'IA, pour que rien ne
 ```bash
 ./gradlew assembleDebug        # appli de test
 ./gradlew testDebugUnitTest    # tests (tokeniseur CLIP, traduction des recherches, visages, villes, photos animées, chronologie, chiffrement)
-./gradlew connectedDebugAndroidTest  # tests sur téléphone ou émulateur : pincer la grille, zoomer et déplacer une photo
+./gradlew connectedDebugAndroidTest  # tests sur téléphone ou émulateur : pincer la grille, zoomer et déplacer une photo, couper une vidéo
 ```
 
 JDK 21, Android SDK 37. Publication : `scripts/release.sh <version> "notes"` (APK signé localement).

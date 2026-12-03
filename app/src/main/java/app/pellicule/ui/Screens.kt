@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DriveFileMove
@@ -261,6 +262,7 @@ fun AlbumsScreen(vm: MainViewModel) {
                     Triple(Icons.Rounded.Screenshot, "Captures d'écran" to shots) { vm.push(Screen.Collection(CollectionKind.SCREENSHOTS)) },
                     Triple(Icons.Rounded.Lock, "Dossier verrouillé" to -1) { vm.push(Screen.Locked) },
                     Triple(Icons.Rounded.Delete, "Corbeille" to -1) { vm.push(Screen.Trash) },
+                    Triple(Icons.Rounded.CleaningServices, "Nettoyer" to -1) { vm.push(Screen.Clean) },
                 ).chunked(2).forEach { row ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         row.forEach { (icon, label, action) ->

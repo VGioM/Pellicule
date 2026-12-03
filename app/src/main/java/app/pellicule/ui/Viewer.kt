@@ -37,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -195,6 +196,7 @@ fun ViewerScreen(vm: MainViewModel, items0: List<Media>, start: Int, onMove: (Li
                     horizontalArrangement = Arrangement.SpaceEvenly) {
                     ViewerAction(Icons.Rounded.Share, "Partager") { share(context, listOf(live)) }
                     if (!live.isVideo) ViewerAction(Icons.Rounded.Edit, "Modifier") { vm.push(Screen.Editor(live)) }
+                    else ViewerAction(Icons.Rounded.ContentCut, "Couper") { vm.push(Screen.Trim(live)) }
                     ViewerAction(if (live.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favori", tint = if (live.favorite) Color(0xFFFF5C6C) else Color.White) {
                         vm.ask(MediaOps.favoriteRequest(context, listOf(live.uri), !live.favorite)) { }
                     }

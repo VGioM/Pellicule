@@ -13,6 +13,7 @@ import androidx.lifecycle.viewModelScope
 import app.pellicule.PelliculeApp
 import app.pellicule.ai.Person
 import app.pellicule.ai.Thing
+import app.pellicule.data.Cleaner
 import app.pellicule.data.Media
 import app.pellicule.data.MediaOps
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,18 @@ sealed interface Screen {
     /** Visionneuse : [items] la liste parcourue, [start] l'élément ouvert. */
     data class Viewer(val items: List<Media>, val start: Int) : Screen
     data class Editor(val media: Media) : Screen
+    data class Trim(val media: Media) : Screen
+    data object Clean : Screen
+    data class CleanList(val kind: CleanKind) : Screen
+}
+
+/** Les suggestions de « Nettoyer ». */
+enum class CleanKind(val title: String, val hint: String) {
+    SIMILAR("Photos semblables", "Rafales et doubles prises : on garde la plus nette."),
+    EXACT("Copies exactes", "Le même fichier enregistré plusieurs fois."),
+    BLURRY("Photos floues", "Ratées, bougées : à revoir avant de supprimer."),
+    BIG_VIDEOS("Grosses vidéos", "Plus de 100 Mo chacune."),
+    SCREENSHOTS("Anciennes captures d'écran", "Prises il y a plus d'un mois."),
 }
 
 enum class Tab { PHOTOS, SEARCH, ALBUMS }
@@ -258,6 +271,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stopIndexing() { indexJob?.cancel() }
+
+    // ---------------------------------------------------------------- Nettoyer
+
+    /** Suggestions pour libérer de la place, et où en est l'analyse (les photos semblables en dépendent). */
+    data class CleanReport(
+        val similar: List<Cleaner.Group>,
+        val exact: List<Cleaner.Group>,
+        val blurry: List<Media>,
+        val bigVideos: List<Media>,
+        val oldScreenshots: List<Media>,
+        val analyzed: Int,
+        val total: Int,
+    )
+
+    private val _clean = MutableStateFlow<CleanReport?>(null)
+    val clean: StateFlow<CleanReport?> = _clean.asStateFlow()
+    private var cleanJob: Job? = null
+
+    fun scanClean() {
+        cleanJob?.cancel()
+        cleanJob = viewModelScope.launch(Dispatchers.Default) {
+            val all = repo.all.value ?: return@launch
+            val vectors = runCatching { app.indexer.vectors() }.getOrDefault(emptyMap())
+            val sharp = runCatching { app.indexer.sharpnessAll() }.getOrDefault(emptyMap())
+            val exact = withContext(Dispatchers.IO) { Cleaner.exact(all) { MediaOps.signature(app, it) } }
+            val inExact = exact.flatMap { g -> g.others.map { it.id } }.toSet()
+            // Une copie exacte n'est pas proposée deux fois
+            val similar = Cleaner.similar(all.filter { it.id !in inExact }, vectors, sharp)
+            _clean.value = CleanReport(
+                similar, exact,
+                Cleaner.blurry(all, sharp),
+                Cleaner.bigVideos(all),
+                Cleaner.oldScreenshots(all),
+                analyzed = all.count { it.id in vectors || it.isVideo }, total = all.size,
+            )
+        }
+    }
 
     fun checkUpdate() { viewModelScope.launch { app.updater.check() } }
     fun installUpdate(r: app.pellicule.update.Updater.Release) { app.scope.launch { app.updater.downloadAndInstall(r) } }

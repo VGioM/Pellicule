@@ -159,6 +159,25 @@ object MediaOps {
         }.getOrNull()
     }
 
+    /** Empreinte du contenu (début et fin du fichier, et sa taille) : deux copies exactes ont la même. */
+    fun signature(context: Context, m: Media): String? = runCatching {
+        val md = java.security.MessageDigest.getInstance("SHA-1")
+        val chunk = 65_536
+        context.contentResolver.openFileDescriptor(m.uri, "r")!!.use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                val size = ch.size()
+                fun read(from: Long) {
+                    val buf = java.nio.ByteBuffer.allocate(minOf(chunk.toLong(), size - from).toInt().coerceAtLeast(0))
+                    ch.position(from); while (buf.hasRemaining() && ch.read(buf) > 0) { }
+                    md.update(buf.array(), 0, buf.position())
+                }
+                read(0); if (size > chunk) read(maxOf(chunk.toLong(), size - chunk))
+                md.update(size.toString().toByteArray())
+            }
+        }
+        md.digest().joinToString("") { "%02x".format(it) }
+    }.getOrNull()
+
     /** Position GPS seule (pour l'analyse des lieux). */
     fun latLong(context: Context, m: Media): DoubleArray? = runCatching {
         if (m.isVideo) return null
