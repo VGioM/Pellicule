@@ -149,6 +149,13 @@ fun SettingsScreen(vm: MainViewModel) {
                     }
                     else -> {}
                 }
+                // Ce qu'apporte la mise à jour (toutes les versions depuis celle installée)
+                (update as? Updater.State.Available)?.release?.notes?.takeIf { it.isNotBlank() }?.let { notes ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+                        Text("Ce qu'apporte la mise à jour", fontSize = 13.sp, color = c.primary)
+                        Text(notes.replace(Regex("(?m)^- "), "• "), fontSize = 14.sp, color = c.onSurface, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
                 SwitchRow("Vérifier à l'ouverture", null, auto) { vm.store.setAutoCheckUpdates(it) }
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
                 Text("Pellicule ne contient ni publicité ni pistage. Tes photos ne quittent jamais le téléphone : l'analyse (contenu, visages, " +
